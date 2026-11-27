@@ -236,64 +236,73 @@ def permanently_delete_organization(org: Organization, *, actor, reason: str = "
     )
 
     tenant_tables = [
-        'dashboards_reportsnapshot',
-        'workspace_travellog', 'workspace_worknote', 'workspace_technicianprofile', 'workspace_shift',
-        'workorders_workordersignoff', 'workorders_closureapproval',
-        'workorders_workorderevidence', 'workorders_workordermaterial',
-        'workorders_workorderlabor', 'workorders_workorderassignment',
-        'workorders_workorderevent', 'workorders_workorder',
-        'portal_portalclosureconfirmation', 'portal_portalassetgrant',
-        'portal_portalaccount',
-        'sla_slapauseevent', 'sla_slabreach', 'sla_slaevent',
-        'sla_slatracking', 'sla_slatarget', 'sla_escalationrule', 'sla_slaprofile',
-        'notifications_notification', 'identification_scanevent',
-        'identification_assetidentifier', 'contracts_coveredasset',
-        'contracts_coverageexclusion', 'contracts_coveragecheck',
-        'contracts_coverageagreement', 'contracts_serviceprovider',
-        'incidents_servicerequestcomment', 'incidents_servicerequesthistory',
-        'incidents_downtime', 'incidents_servicerequest',
-        'inventory_partreservation', 'inventory_stockmovement', 'inventory_workorderpart',
-        'inventory_stockbalance', 'inventory_part', 'inventory_warehouse',
-        'checklists_inspectionresponse', 'checklists_finding', 'checklists_inspection',
-        'checklists_checklistitem', 'checklists_checklisttemplate',
-        'maintenance_maintenancecycle', 'maintenance_maintenanceschedule', 'maintenance_maintenanceplan',
-        'assets_assetstatushistory', 'assets_assetmeterreading', 'assets_assetmeter',
-        'assets_assetlocationhistory', 'assets_assetdocument', 'assets_assetcomponent',
-        'assets_asset', 'assets_assetcategory', 'files_attachment',
-        'sites_calendarholiday', 'sites_zone', 'sites_sitecontact',
-        'sites_operatingcalendar', 'sites_site',
-        'rbac_rolepermission', 'rbac_membershiprole', 'rbac_role',
-        'core_integrationevent', 'core_documentsequence', 'audit_auditlog',
-        'tenancy_membership',
-        'tenancy_organization'
+        "sla_slabreach", "sla_slapauseevent", "sla_slaevent", "sla_slatracking",
+        "sla_slatarget", "sla_escalationrule",
+        "contracts_coveragecheck", "contracts_coverageexclusion", "contracts_coveredasset",
+        "maintenance_maintenancecycle", "maintenance_maintenanceschedule", "maintenance_maintenanceplan",
+        "workspace_travellog", "workspace_worknote", "workspace_technicianprofile", "workspace_shift",
+        "workorders_workordersignoff", "workorders_closureapproval",
+        "workorders_workorderevidence", "workorders_workordermaterial",
+        "workorders_workorderlabor", "workorders_workorderassignment", "workorders_workorderevent",
+        "portal_portalclosureconfirmation", "portal_portalassetgrant", "portal_portalaccount",
+        "inventory_partreservation", "inventory_stockmovement", "inventory_workorderpart",
+        "inventory_stockbalance", "inventory_part", "inventory_warehouse",
+        "checklists_inspectionresponse", "checklists_finding", "checklists_inspection",
+        "checklists_checklistitem", "checklists_checklisttemplate",
+        "workorders_technicianprofile", "workorders_workorder",
+        "incidents_servicerequestcomment", "incidents_servicerequesthistory",
+        "incidents_downtime", "incidents_servicerequest",
+        "sla_slaprofile", "contracts_coverageagreement", "contracts_serviceprovider",
+        "notifications_notification", "dashboards_reportsnapshot",
+        "identification_scanevent", "identification_assetidentifier",
+        "assets_assetstatushistory", "assets_assetmeterreading", "assets_assetmeter",
+        "assets_assetlocationhistory", "assets_assetdocument", "assets_assetcomponent",
+        "assets_asset", "assets_assetcategory", "files_attachment",
+        "sites_calendarholiday", "sites_operatingcalendar", "sites_sitecontact",
+        "sites_zone", "sites_shift", "sites_site",
+        "rbac_rolepermission", "rbac_membershiprole", "rbac_role",
+        "core_webhookendpoint", "core_integrationevent", "core_documentsequence",
+        "tenancy_membership",
     ]
 
     with transaction.atomic():
         with connection.cursor() as cur:
             existing_tables = set(connection.introspection.table_names(cur))
-            if connection.vendor == 'postgresql':
-                cur.execute("SET session_replication_role = 'replica';")
-            try:
-                for tbl in tenant_tables:
-                    if tbl not in existing_tables:
-                        continue
-                    if tbl == 'tenancy_organization':
-                        cur.execute(f"DELETE FROM {tbl} WHERE id = %s", [org_id])
-                    elif tbl == 'rbac_rolepermission':
-                        cur.execute(
-                            f"DELETE FROM {tbl} WHERE role_id IN (SELECT id FROM rbac_role WHERE organization_id = %s)",
-                            [org_id]
-                        )
-                    elif tbl == 'rbac_membershiprole':
-                        cur.execute(
-                            f"DELETE FROM {tbl} WHERE membership_id IN (SELECT id FROM tenancy_membership WHERE organization_id = %s)",
-                            [org_id]
-                        )
-                    else:
-                        cur.execute(f"DELETE FROM {tbl} WHERE organization_id = %s", [org_id])
-            finally:
-                if connection.vendor == 'postgresql':
-                    cur.execute("SET session_replication_role = 'origin';")
+            # Clear nullable circular/self-referential FKs before leaf-to-parent deletion
+            if "contracts_coverageagreement" in existing_tables:
+                cur.execute(
+                    "UPDATE contracts_coverageagreement SET sla_profile_id = NULL, renewed_from_id = NULL WHERE organization_id = %s",
+                    [org_id],
+                )
+            if "sites_zone" in existing_tables:
+                cur.execute("UPDATE sites_zone SET parent_id = NULL WHERE organization_id = %s", [org_id])
+            if "incidents_servicerequest" in existing_tables:
+                cur.execute("UPDATE incidents_servicerequest SET duplicate_of_id = NULL WHERE organization_id = %s", [org_id])
+
+            for tbl in tenant_tables:
+                if tbl not in existing_tables:
+                    continue
+                if tbl == "rbac_rolepermission":
+                    cur.execute(
+                        "DELETE FROM rbac_rolepermission WHERE role_id IN (SELECT id FROM rbac_role WHERE organization_id = %s)",
+                        [org_id],
+                    )
+                elif tbl == "rbac_membershiprole":
+                    cur.execute(
+                        "DELETE FROM rbac_membershiprole WHERE membership_id IN (SELECT id FROM tenancy_membership WHERE organization_id = %s)",
+                        [org_id],
+                    )
+                else:
+                    cur.execute(f"DELETE FROM {tbl} WHERE organization_id = %s", [org_id])
+
+            if connection.vendor == "postgresql" and "audit_auditlog" in existing_tables:
+                cur.execute("SET CONSTRAINTS ALL DEFERRED")
+                cur.execute("DELETE FROM tenancy_organization WHERE id = %s", [org_id])
+                cur.execute("UPDATE audit_auditlog SET organization_id = NULL WHERE organization_id = %s", [org_id])
+            else:
+                if "audit_auditlog" in existing_tables:
+                    cur.execute("UPDATE audit_auditlog SET organization_id = NULL WHERE organization_id = %s", [org_id])
+                cur.execute("DELETE FROM tenancy_organization WHERE id = %s", [org_id])
 
     return True, f"Organization '{org_name}' permanently deleted."
 

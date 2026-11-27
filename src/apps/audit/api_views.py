@@ -143,7 +143,7 @@ class AuditLogViewSet(TenantAPIMixin, viewsets.ReadOnlyModelViewSet):
         resp["Cache-Control"] = "private, no-store"
         return resp
 
-    @extend_schema(parameters=[query_param("work_order", "work order id", OpenApiTypes.UUID)],
+    @extend_schema(parameters=[query_param("work_order", "work order id (required)", OpenApiTypes.UUID, required=True)],
                    responses={(200, "application/zip"): OpenApiTypes.BINARY})
     @action(detail=False, methods=["get"])
     def evidence(self, request):

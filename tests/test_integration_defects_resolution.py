@@ -250,6 +250,14 @@ def test_def_int_007_swagger_query_parameters_marked_required():
     assert wo_param is not None
     assert wo_param.get("required") is True
 
+    # 4. audit evidence endpoint requires 'work_order' (DEF-INT-006 / INT-AUD-010)
+    ev_path = paths.get("/api/v1/audit-logs/evidence/")
+    assert ev_path is not None
+    ev_params = ev_path.get("get", {}).get("parameters", [])
+    ev_wo_param = next((p for p in ev_params if p.get("name") == "work_order"), None)
+    assert ev_wo_param is not None
+    assert ev_wo_param.get("required") is True
+
 
 # ==============================================================================
 # DEF-INT-008: Job completion rejects missing signer_name with HTTP 400

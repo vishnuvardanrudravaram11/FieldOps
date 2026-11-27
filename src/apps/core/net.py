@@ -20,6 +20,13 @@ def client_ip(request) -> str | None:
     remote = _valid(request.META.get("REMOTE_ADDR", "")) if request.META.get("REMOTE_ADDR") else None
     hops = getattr(settings, "TRUSTED_PROXY_COUNT", 0)
     if hops > 0:
+        # Behind Render + Cloudflare edge proxies, CF-Connecting-IP / True-Client-IP identify the real
+        # external caller even when X-Forwarded-For appends rotating Cloudflare/ingress proxy hops.
+        if getattr(settings, "TRUST_CLOUDFLARE_HEADERS", False):
+            for header in ("HTTP_CF_CONNECTING_IP", "HTTP_TRUE_CLIENT_IP"):
+                candidate = _valid(request.META.get(header, ""))
+                if candidate:
+                    return candidate
         # Each trusted proxy appends the address it received the request from; the client is `hops` entries
         # from the right. Anything the client itself put at the left of the header is ignored.
         chain = [p for p in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if p.strip()]

@@ -185,8 +185,8 @@ def test_def007_inventory_workflow_balances_isolated_from_e2e_preconditions(make
 
 
 @pytest.mark.django_db
-def test_def008_ui_logout_get_ends_session_and_redirects_app(make_org):
-    """DEF-008 (TC-UI-008): UI GET /accounts/logout/ ends session, navigating /app/ redirects to login."""
+def test_def008_ui_logout_post_ends_session_and_get_rejected(make_org):
+    """DEF-008 (TC-UI-008): UI POST /accounts/logout/ ends session cleanly; GET returns 405 CSRF guard."""
     org = make_org("DEF008 Org", "owner@def008.test")
     owner = Membership.objects.get(organization=org, user__email="owner@def008.test")
 
@@ -197,11 +197,14 @@ def test_def008_ui_logout_get_ends_session_and_redirects_app(make_org):
     resp_app1 = client.get("/app/")
     assert resp_app1.status_code == 200
 
-    # 2. Logout via GET request
-    resp_logout = client.get("/accounts/logout/")
+    # 2. Direct GET /accounts/logout/ is rejected with 405 (CSRF safety)
+    assert client.get("/accounts/logout/").status_code == 405
+
+    # 3. Logout via POST request
+    resp_logout = client.post("/accounts/logout/")
     assert resp_logout.status_code in (302, 200)
 
-    # 3. Navigating to /app/ redirects to login
+    # 4. Navigating to /app/ redirects to login
     resp_app2 = client.get("/app/")
     assert resp_app2.status_code == 302
     assert "/accounts/login/" in resp_app2.headers.get("Location", "")

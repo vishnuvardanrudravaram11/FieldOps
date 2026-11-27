@@ -386,19 +386,20 @@ def test_closed_without_approval_record_rejects_idempotent_close_and_rejects_rew
     with pytest.raises(InvalidTransition):
         services.review_work_order(wo, membership=p3["sup"], actor=p3["sup"].user, approved=False, notes="Rollback")
 
-    # Legitimately closed order allows idempotent close only (no version bump or extra event)
+    # Closed order rejects repeated review, close, and rework (FT-M06-212, FT-M06-213)
     wo2 = _advance_to_state(p3, WorkOrder.Status.CLOSED)
     ver_before = wo2.version
     events_before = wo2.events.count()
     approvals_before = wo2.closure_approvals.count()
-    res = services.close_work_order(wo2, membership=p3["sup"], actor=p3["sup"].user, comment="Idempotent retry")
-    assert res.status == WorkOrder.Status.CLOSED
-    res.refresh_from_db()
-    assert res.version == ver_before
-    assert res.events.count() == events_before
-    assert res.closure_approvals.count() == approvals_before
+    with pytest.raises(InvalidTransition):
+        services.close_work_order(wo2, membership=p3["sup"], actor=p3["sup"].user, comment="Repeated close blocked")
     with pytest.raises(InvalidTransition):
         services.return_for_rework(wo2, membership=p3["sup"], actor=p3["sup"].user, comment="Cannot reopen closed")
+    wo2.refresh_from_db()
+    assert wo2.status == WorkOrder.Status.CLOSED
+    assert wo2.version == ver_before
+    assert wo2.events.count() == events_before
+    assert wo2.closure_approvals.count() == approvals_before
 
 
 def test_reassign_reschedule_and_update_boundaries_across_all_ten_states(p3):
@@ -550,8 +551,8 @@ def test_api_generic_transition_endpoint_rejects_unsupported_and_unauthorized_ac
     c_tech = as_user(p3["tech"].user, p3["org"])
     c_sup = as_user(p3["sup"].user, p3["org"])
 
-    # Unsupported transition names (cancel, rollback, reopen) -> 400
-    for bad_action in ("cancel", "rollback", "reopen", "reject_review", ""):
+    # Unsupported or empty transition names (rollback, reopen, reject_review, "") -> 400
+    for bad_action in ("rollback", "reopen", "reject_review", ""):
         r = c_sup.post(f"/api/v1/work-orders/{wo.pk}/transition/", {"action": bad_action}, format="json")
         assert r.status_code == 400
 

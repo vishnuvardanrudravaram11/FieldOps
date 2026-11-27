@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core import logging as flogging
-from apps.core.exceptions import Conflict, DomainError, ValidationFailed
+from apps.core.exceptions import Conflict, DomainError, InvalidTransition, ValidationFailed
 from apps.rbac import services as rbac
 from apps.tenancy.api import TenantAPIMixin
 from apps.ui.utils import is_technician_membership
@@ -321,7 +321,7 @@ class JobDetailAPIView(TenantAPIMixin, APIView):
     )
     def get(self, request, pk: str):
         try:
-            data = selectors.get_job_detail(request.membership, pk)
+            data = selectors.get_job_detail(request.membership, pk, include_ui_context=False)
         except DomainError as exc:
             if exc.code == "not_found":
                 http_status = status.HTTP_404_NOT_FOUND
@@ -637,6 +637,15 @@ class JobCompleteAPIView(TenantAPIMixin, APIView):
     )
     def post(self, request, pk: str):
         wo = _resolve_job(request, pk)
+        try:
+            services.assert_can_execute_job(wo, request.membership)
+            if wo.status != WorkOrder.Status.IN_PROGRESS:
+                raise InvalidTransition(
+                    "Only IN_PROGRESS work orders can be completed.",
+                    code="invalid_transition",
+                )
+        except DomainError as exc:
+            return _workspace_error_response(exc)
 
         serializer = JobCompleteWithSignoffSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -982,6 +991,8 @@ class ShiftDetailAPIView(TenantAPIMixin, APIView):
     @extend_schema(summary="Delete shift", responses={204: None})
     def delete(self, request, pk):
         shift = self._get_shift(request, pk)
+        if not shift.is_active:
+            raise NotFound(detail="Shift not found.")
         shift.is_active = False
         shift.save(update_fields=["is_active", "updated_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)

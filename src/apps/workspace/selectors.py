@@ -150,30 +150,41 @@ def meters_for(work_order: WorkOrder) -> list[dict]:
     """Return active asset meters with their latest reading for the work order's target asset."""
     if not work_order.asset_id:
         return []
-    from apps.assets.models import AssetMeter
+    from django.db.models import Count, OuterRef, Subquery
 
-    meters = AssetMeter.objects.filter(
-        organization=work_order.organization,
-        asset_id=work_order.asset_id,
-        is_active=True,
-    ).prefetch_related("readings").order_by("name")
+    from apps.assets.models import AssetMeter, AssetMeterReading
 
-    result = []
-    for m in meters:
-        latest = m.readings.order_by("-read_at", "-created_at").first()
-        result.append({
+    last = AssetMeterReading.objects.filter(meter=OuterRef("pk")).order_by("-read_at", "-created_at")
+    meters = (
+        AssetMeter.objects.filter(
+            organization=work_order.organization,
+            asset_id=work_order.asset_id,
+            is_active=True,
+        )
+        .annotate(
+            latest_value=Subquery(last.values("value")[:1]),
+            latest_read_at=Subquery(last.values("read_at")[:1]),
+            latest_notes=Subquery(last.values("notes")[:1]),
+            readings_count=Count("readings"),
+        )
+        .order_by("name")
+    )
+
+    return [
+        {
             "id": str(m.pk),
             "name": m.name,
             "unit": m.unit,
-            "latest_value": latest.value if latest else None,
-            "latest_read_at": latest.read_at if latest else None,
-            "latest_notes": latest.notes if latest else "",
-            "readings_count": m.readings.count(),
-        })
-    return result
+            "latest_value": m.latest_value,
+            "latest_read_at": m.latest_read_at,
+            "latest_notes": m.latest_notes or "",
+            "readings_count": m.readings_count,
+        }
+        for m in meters
+    ]
 
 
-def get_job_detail(membership: Membership, pk: str) -> dict:
+def get_job_detail(membership: Membership, pk: str, *, include_ui_context: bool = True) -> dict:
     """Retrieve full job detail including route, checklists, logs, notes, meters, and actions."""
     from apps.core.exceptions import NotFound
     from apps.workorders import services as wo_services
@@ -192,34 +203,47 @@ def get_job_detail(membership: Membership, pk: str) -> dict:
     route = route_context(wo)
     notes = list(work_notes_for(wo))
     travel_logs = list(travel_logs_for(wo))
-    drawer_summary = get_drawer_summary(wo, membership=membership)
-
+    labor_entries = list(wo.labor_entries.select_related("technician__user").order_by("-work_date", "-created_at"))
     all_parts = part_lines_for(wo)
+    meters = meters_for(wo)
+    allowed_actions = wo_services.allowed_actions(wo, membership)
+    drawer_summary = get_drawer_summary(
+        wo,
+        membership=membership,
+        route=route,
+        travel_logs=travel_logs,
+        labor_entries=labor_entries,
+        all_parts=all_parts,
+        meters=meters,
+        allowed=allowed_actions,
+    )
+
     pending_part_requests = [ln for ln in all_parts if ln.status == "REQUESTED"]
     consumable_parts = [ln for ln in all_parts if ln.quantity_issued > 0 and ln.outstanding > 0]
     consumed_parts = [ln for ln in all_parts if ln.quantity_consumed > 0]
     returned_parts = [ln for ln in all_parts if ln.quantity_returned > 0]
-    meters = meters_for(wo)
-
-    from apps.assets.models import Asset
-    from apps.incidents.models import ServiceRequest
 
     site_assets = []
-    if wo.site_id:
-        site_assets = list(
-            Asset.objects.for_organization(membership.organization)
-            .filter(site_id=wo.site_id)
-            .exclude(status__in=["RETIRED", "DISPOSED"])
-            .select_related("zone")
-            .order_by("asset_tag")
-        )
+    auxiliary_defects = []
+    if include_ui_context:
+        from apps.assets.models import Asset
+        from apps.incidents.models import ServiceRequest
 
-    auxiliary_defects = list(
-        ServiceRequest.objects.for_organization(membership.organization)
-        .filter(description__icontains=wo.order_number)
-        .select_related("asset", "reported_by__user")
-        .order_by("-created_at")[:10]
-    )
+        if wo.site_id:
+            site_assets = list(
+                Asset.objects.for_organization(membership.organization)
+                .filter(site_id=wo.site_id)
+                .exclude(status__in=["RETIRED", "DISPOSED"])
+                .select_related("zone")
+                .order_by("asset_tag")
+            )
+
+        auxiliary_defects = list(
+            ServiceRequest.objects.for_organization(membership.organization)
+            .filter(description__icontains=wo.order_number)
+            .select_related("asset", "reported_by__user")
+            .order_by("-created_at")[:10]
+        )
 
     return {
         "work_order": wo,
@@ -227,7 +251,7 @@ def get_job_detail(membership: Membership, pk: str) -> dict:
         "notes": notes,
         "travel_logs": travel_logs,
         "drawer": drawer_summary,
-        "labor_entries": list(wo.labor_entries.select_related("technician__user").order_by("-work_date", "-created_at")),
+        "labor_entries": labor_entries,
         "materials": list(wo.material_entries.order_by("item_name")),
         "part_lines": all_parts,
         "pending_part_requests": pending_part_requests,
@@ -239,7 +263,7 @@ def get_job_detail(membership: Membership, pk: str) -> dict:
         "returned_parts": returned_parts,
         "has_returned_parts": bool(returned_parts),
         "evidence": list(wo.completion_evidence.order_by("-created_at")),
-        "allowed_actions": wo_services.allowed_actions(wo, membership),
+        "allowed_actions": allowed_actions,
         "meters": meters,
         "has_meters": bool(meters),
         "site_assets": site_assets,

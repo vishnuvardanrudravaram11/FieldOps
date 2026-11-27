@@ -23,6 +23,8 @@ dependencies = [
     "django-storages[s3]>=1.14",
     "segno>=1.6.0",
     "python-barcode>=0.15.0",
+    "openpyxl>=3.1",
+    "reportlab>=4.0",
 ]
 
 [project.optional-dependencies]

@@ -329,7 +329,7 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
     def transition(self, request, pk=None):
         if not isinstance(request.data, dict):
             raise ValidationFailed("Request body must be a JSON object.", code="validation_failed")
-        wo = self.get_object()
+        self.get_object()
         act = request.data.get("action")
         clean_data = {k: v for k, v in request.data.items() if k != "action"}
         request._full_data = clean_data
@@ -347,11 +347,7 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
             "cancel": self.cancel,
         }
         if not act:
-            allowed = services.allowed_actions(wo, request.membership)
-            if allowed:
-                act = allowed[0].get("operation")
-            else:
-                return Response(WorkOrderSerializer(wo).data)
+            raise ValidationFailed("Transition action is required.", code="action_required")
         handler = handler_map.get(act)
         if not handler:
             raise ValidationFailed(f"Unsupported transition action: {act}")
@@ -380,7 +376,7 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
         return self._action(pk, services.review_work_order, ReviewSerializer)
 
     @extend_schema(request=ClosureCommentSerializer,
-        description="Approve a SUPERVISOR_REVIEW work order and close it. Safe to retry; repeated close returns the existing closed record.",
+        description="Approve a SUPERVISOR_REVIEW work order and close it. Closed work orders reject repeated review or close requests.",
         responses={200: WorkOrderSerializer})
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):

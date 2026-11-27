@@ -76,7 +76,7 @@ def organization_create(request):
         form = PlatformOrganizationCreateForm(request.POST)
         if form.is_valid():
             try:
-                owner_pwd = form.cleaned_data.get("owner_password") or "FieldOps@2026!"
+                owner_pwd = (form.cleaned_data.get("owner_password") or "").strip() or None
                 org, owner_m = services.create_organization(
                     name=form.cleaned_data["name"],
                     slug=form.cleaned_data.get("slug") or None,

@@ -690,7 +690,7 @@ class EscalationViewSet(TenantAPIMixin, viewsets.ViewSet):
             try:
                 qs = qs.filter(profile_id=uuid.UUID(profile_param))
             except (ValueError, TypeError):
-                raise ValidationFailed("Invalid profile UUID.", code="invalid_uuid")
+                return paginate(request, qs.none(), EscalationRuleSerializer)
         target_kind = (request.query_params.get("target_kind") or "").strip().upper()
         if target_kind:
             if target_kind not in ("RESPONSE", "RESOLUTION"):

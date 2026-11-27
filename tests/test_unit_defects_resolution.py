@@ -10,8 +10,10 @@ Covers all 17 failed unit test cases and 4 defects from FieldOps_Nexus_Complete_
 - UT-WO-040: Service layer accepts due == planned_end identically to serializer/form (DEF-003)
 - UT-SER-028 to UT-SER-039: 10 Asset ModelSerializers build fields without ImproperlyConfigured (DEF-004)
 """
+import uuid
 from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 
 import pytest
 from django.utils import timezone
@@ -136,3 +138,64 @@ def test_asset_serializer_builds_fields_without_error(serializer_cls):
     serializer = serializer_cls()
     fields = serializer.fields
     assert len(fields) > 0
+
+
+# --- DEF-006: Eliminate Hardcoded Default Owner Password (UT-SVG-071..073) ---
+
+
+def test_owner_password_serializer_has_no_fixed_default():
+    """UT-SVG-071: PlatformOrganizationCreateSerializer declares no literal default password."""
+    from rest_framework.fields import empty
+
+    from apps.tenancy.api_views import PlatformOrganizationCreateSerializer
+
+    ser = PlatformOrganizationCreateSerializer()
+    field = ser.fields["owner_password"]
+    assert field.default is empty
+
+
+def test_owner_password_forms_have_no_hardcoded_initial():
+    """UT-SVG-072: PlatformOrganizationCreateForm and InviteForm do not pre-fill a literal password."""
+    from apps.tenancy.forms import InviteForm, PlatformOrganizationCreateForm
+    from apps.tenancy.models import Organization
+
+    org_form = PlatformOrganizationCreateForm()
+    assert org_form.fields["owner_password"].initial is None
+    assert "FieldOps@2026!" not in str(org_form.fields["owner_password"].help_text)
+
+    dummy_org = Organization(name="Dummy", slug="dummy-org")
+    inv_form = InviteForm(org=dummy_org)
+    assert inv_form.fields["password"].initial is None
+    assert "FieldOps@2026!" not in str(inv_form.fields["password"].help_text)
+
+
+@pytest.mark.django_db
+def test_owner_password_api_create_has_no_fallback():
+    """UT-SVG-073: Creating an organization without owner_password passes None (activation link), never a literal password."""
+    from unittest.mock import patch
+
+    from rest_framework.test import APIClient
+
+    from apps.accounts.models import User
+
+    plat = User.objects.create_superuser(email="unit-def006@test.local", password="StrongPass123!", is_platform_admin=True)
+    client = APIClient()
+    client.force_authenticate(user=plat)
+    with patch("apps.tenancy.api_views.services.create_organization") as mock_create:
+        mock_org = mock.MagicMock()
+        mock_org.pk = uuid.uuid4()
+        mock_org.slug = "nopass-org"
+        mock_org.name = "NoPass Org"
+        mock_org.timezone = "UTC"
+        mock_org.country = ""
+        mock_org.status = "ACTIVE"
+        mock_org.created_at = timezone.now()
+        mock_create.return_value = (mock_org, mock.MagicMock())
+        resp = client.post(
+            "/api/v1/platform/organizations/",
+            {"name": "NoPass Org", "owner_name": "Owner Person", "owner_email": "owner@nopass.test"},
+            format="json",
+        )
+    assert resp.status_code == 201
+    _, kwargs = mock_create.call_args
+    assert kwargs["owner_password"] is None

@@ -1639,7 +1639,7 @@ def test_api_full_workflow_and_close_is_idempotent(org_a, site_a1, owner_a, make
     repeated = supervisor_api.post(f"/api/v1/work-orders/{wo_id}/close/", {
         "comment": "Work completed and verified.",
     }, format="json")
-    assert repeated.status_code == 200, repeated.data
+    assert repeated.status_code == 409, repeated.data
     assert ClosureApproval.objects.filter(work_order_id=wo_id).count() == 1
     assert WorkOrderEvent.objects.filter(work_order_id=wo_id, action="closed").count() == 1
     assert AuditLog.objects.filter(organization=org_a, action="work_order.closed", target_id=str(wo_id)).exists()
