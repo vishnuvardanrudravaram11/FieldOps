@@ -385,7 +385,9 @@ def test_ui_templates_render_download_actions(client, org_a, owner_a, agreements
     html_list = r_list.content.decode("utf-8")
     assert "warrantyExportDropdown" in html_list
     assert "Download / Export" in html_list
-    assert "handleWarrantyExport(event, 'csv')" in html_list
+    assert "warranty-export-link" in html_list
+    assert 'data-format="csv"' in html_list
+    assert "handleWarrantyExport" in html_list
     assert f"/app/contracts/agreements/{ag1.pk}/download/" in html_list
 
     # Details page

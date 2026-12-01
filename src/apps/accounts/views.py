@@ -95,13 +95,10 @@ class LoginView(auth_views.LoginView):
 
 
 class LogoutView(auth_views.LogoutView):
-    """Logout view with GET & POST support, AJAX/Fetch API support, audit logging, and full cookie deletion."""
+    """POST-only logout view with AJAX/Fetch API support, audit logging, and full cookie deletion."""
 
-    http_method_names = ["get", "post", "options"]
+    http_method_names = ["post", "options"]
     next_page = "/"
-
-    def get(self, request, *args, **kwargs):
-        return self.post(request, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
         is_ajax = (

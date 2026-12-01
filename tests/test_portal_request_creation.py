@@ -421,6 +421,7 @@ def test_client_portal_ui_request_create_and_dashboard_display(client, org_a, as
         "/app/portal/requests/new/",
         {
             "title": "Conveyor belt alignment issue",
+            "site": str(asset_a.site_id),
             "asset": str(asset_a.pk),
             "description": "Belt drifting to the right edge during peak cycle.",
             "severity": "HIGH",

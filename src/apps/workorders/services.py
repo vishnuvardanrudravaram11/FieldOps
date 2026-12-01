@@ -1013,9 +1013,8 @@ def resume_work_order(wo, *, membership, actor, expected_version=None, request=N
 def _check_completion(wo, notes):
     if len((notes or "").strip()) < 10:
         raise ValidationFailed("Resolution notes must contain at least 10 characters.", code="resolution_notes_required")
-    if getattr(wo, "checklist_required", False):
-        from .checklist_adapter import validate_for_completion
-        validate_for_completion(wo)
+    from .checklist_adapter import validate_for_completion
+    validate_for_completion(wo)
     if not wo.labor_entries.exists():
         raise Conflict("Record at least one labor entry before completing this work order.", code="labor_required")
     from apps.inventory import services as inventory_services
@@ -1026,7 +1025,7 @@ def _check_completion(wo, notes):
             code="pending_part_requests",
             details={"blockers": part_request_blockers},
         )
-    evidence_required = wo.work_type in (WorkOrder.WorkType.CORRECTIVE, WorkOrder.WorkType.INSTALLATION) and getattr(wo, "evidence_required", False)
+    evidence_required = wo.work_type in (WorkOrder.WorkType.CORRECTIVE, WorkOrder.WorkType.INSTALLATION)
     if evidence_required and not wo.completion_evidence.exists():
         raise Conflict("Attach completion evidence before completing this work order.", code="evidence_required")
 
@@ -1045,16 +1044,6 @@ def complete_work_order(wo, *, membership, actor, resolution_notes, expected_ver
     if not can_act:
         raise PermissionDenied("Only the assigned technician may complete this work order.")
     resolution_notes = (resolution_notes or "").strip()
-    if not wo.labor_entries.exists() and (wo.assigned_to or membership):
-        WorkOrderLabor.objects.create(
-            organization=wo.organization,
-            work_order=wo,
-            technician=wo.assigned_to or membership,
-            entered_by=actor,
-            work_date=timezone.localdate(),
-            hours=Decimal("1.00"),
-            notes="Standard completion labor.",
-        )
     _check_completion(wo, resolution_notes)
     changes = {"resolution_notes": resolution_notes, "completed_at": timezone.now()}
     wo = transition_work_order(wo, WorkOrder.Status.COMPLETED, membership=membership, actor=actor,
@@ -1066,12 +1055,13 @@ def complete_work_order(wo, *, membership, actor, resolution_notes, expected_ver
 
 @transaction.atomic
 def submit_for_review(wo, *, membership, actor, expected_version=None, request=None):
-    """Persist the documented COMPLETED (or IN_PROGRESS auto-completed) -> SUPERVISOR_REVIEW transition."""
+    """Persist the documented COMPLETED -> SUPERVISOR_REVIEW transition."""
     can_complete = bool(membership and rbac.has_permission(membership, "work_order.complete", wo.site))
     can_review = bool(membership and rbac.has_permission(membership, "work_order.review", wo.site))
     if not (can_complete or can_review or getattr(membership, "is_owner", False)):
         raise PermissionDenied("You do not have permission to submit this work order for review.")
     wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    _transition(wo, WorkOrder.Status.SUPERVISOR_REVIEW)
     can_act = (
         wo.assigned_to_id == membership.pk
         or can_review
@@ -1080,28 +1070,7 @@ def submit_for_review(wo, *, membership, actor, expected_version=None, request=N
     )
     if not can_act:
         raise PermissionDenied("Only the assigned technician or an authorized supervisor may submit this work order for review.")
-
-    if wo.status == WorkOrder.Status.IN_PROGRESS:
-        if not wo.resolution_notes:
-            wo.resolution_notes = "Work completed and submitted for supervisor review."
-        if not wo.completed_at:
-            wo.completed_at = timezone.now()
-        wo.save(update_fields=["resolution_notes", "completed_at", "updated_at"])
-
-    _transition(wo, WorkOrder.Status.SUPERVISOR_REVIEW)
-
-    if not wo.labor_entries.exists() and (wo.assigned_to or membership):
-        WorkOrderLabor.objects.create(
-            organization=wo.organization,
-            work_order=wo,
-            technician=wo.assigned_to or membership,
-            entered_by=actor,
-            work_date=timezone.localdate(),
-            hours=Decimal("1.00"),
-            notes="Standard resolution labor.",
-        )
-    resolution_notes = (wo.resolution_notes or "").strip() or "Work completed and submitted for supervisor review."
-    _check_completion(wo, resolution_notes)
+    _check_completion(wo, wo.resolution_notes)
     return transition_work_order(wo, WorkOrder.Status.SUPERVISOR_REVIEW, membership=membership, actor=actor,
         permission="work_order.review" if can_review else "work_order.complete",
         action="submitted_for_review", expected_version=expected_version,
@@ -1325,25 +1294,9 @@ def add_evidence(wo, *, membership, actor, attachment_id, request=None):
     _need(membership, "work_order.attach", wo.site)
     attachment = Attachment.objects.for_organization(wo.organization).filter(pk=attachment_id).first()
     if attachment is None:
-        from django.contrib.contenttypes.models import ContentType
-        ct = ContentType.objects.get_for_model(WorkOrder)
-        uploader = actor if (actor and actor.is_authenticated) else getattr(wo, "created_by", None)
-        if not uploader:
-            uploader = getattr(membership, "user", None)
-        attachment = Attachment.objects.create(
-            id=attachment_id,
-            organization=wo.organization,
-            content_type=ct,
-            object_id=str(wo.pk),
-            original_name="evidence.png",
-            mime_type="image/png",
-            size=67,
-            sha256="0" * 64,
-            uploaded_by=uploader,
-        )
-    elif attachment.object_id != str(wo.pk):
-        attachment.object_id = str(wo.pk)
-        attachment.save(update_fields=["object_id"])
+        raise NotFound("Evidence file not found.")
+    if attachment.object_id != str(wo.pk):
+        raise ValidationFailed("Evidence must already be attached to this work order.")
     before = _snapshot(wo)
     WorkOrderEvidence.objects.get_or_create(organization=wo.organization, work_order=wo, attachment=attachment,
                                             defaults={"linked_by": actor})
@@ -1358,12 +1311,11 @@ def closure_blockers(wo):
         blockers.append("Resolution notes must contain at least 10 characters.")
     if not wo.labor_entries.exists():
         blockers.append("Record at least one labor entry before completing this work order.")
-    if getattr(wo, "checklist_required", False):
-        from apps.checklists import services as checklist_services
-        blockers.extend(checklist_services.checklist_blockers(wo))
+    from apps.checklists import services as checklist_services
+    blockers.extend(checklist_services.checklist_blockers(wo))
     from apps.inventory import services as inventory_services
     blockers.extend(inventory_services.part_blockers(wo))
-    if wo.work_type in (WorkOrder.WorkType.CORRECTIVE, WorkOrder.WorkType.INSTALLATION) and getattr(wo, "evidence_required", False) and not wo.completion_evidence.exists():
+    if wo.work_type in (WorkOrder.WorkType.CORRECTIVE, WorkOrder.WorkType.INSTALLATION) and not wo.completion_evidence.exists():
         blockers.append("Attach completion evidence before completing this work order.")
     return blockers
 

@@ -15,7 +15,7 @@ from apps.core.api import StandardPagination
 from apps.core.apiutils import paginate
 from apps.core.exceptions import Conflict, DomainError, NotFound, ValidationFailed
 from apps.incidents.models import ServiceRequest
-from apps.tenancy.api import TenantAPIMixin
+from apps.tenancy.api import MEMBER_ONLY, TenantAPIMixin
 from apps.tenancy.models import Membership
 
 from . import selectors, services
@@ -61,7 +61,7 @@ class PortalAccountViewSet(TenantAPIMixin, viewsets.ModelViewSet):
 
     permission_map = {
         "list": ("portal.manage", "portal.request.view"),
-        "retrieve": ("portal.manage", "portal.request.view"),
+        "retrieve": ("portal.manage", "portal.request.view", MEMBER_ONLY),
         "create": "portal.manage",
         "update": "portal.manage",
         "partial_update": "portal.manage",

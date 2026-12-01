@@ -244,7 +244,7 @@ def test_bug003_idle_timeout_expires_session_and_redirects_to_login(
 
     expired_resp = client.get("/app/")
     assert expired_resp.status_code == 302
-    assert expired_resp["Location"] == "/accounts/login/?logged_out=1&next=%2Fapp%2F"
+    assert expired_resp["Location"] == "/accounts/login/?logged_out=1&timeout=1&next=%2Fapp%2F"
 
     # Session must now be unauthenticated
     assert "_auth_user_id" not in client.session

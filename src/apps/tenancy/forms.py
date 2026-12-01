@@ -284,14 +284,14 @@ class InviteForm(BootstrapFormMixin, forms.Form):
         max_length=128,
         min_length=8,
         required=True,
-        initial="FieldOps@2026!",
         label="Password",
-        widget=forms.PasswordInput(render_value=True, attrs={
-            "placeholder": "FieldOps@2026!",
+        widget=forms.PasswordInput(render_value=False, attrs={
+            "placeholder": "Minimum 8 characters",
             "autocomplete": "new-password",
             "minlength": "8",
+            "required": "required",
         }),
-        help_text="Initial password for login (default: FieldOps@2026!). Leave blank to send an invitation email instead."
+        help_text="Initial password for login (minimum 8 characters)."
     )
 
     def __init__(self, *args, org, membership=None, **kwargs):
@@ -533,14 +533,15 @@ class PlatformOrganizationCreateForm(BootstrapFormMixin, forms.Form):
     )
     owner_password = forms.CharField(
         max_length=128,
+        min_length=8,
         required=False,
-        initial="FieldOps@2026!",
         label="Initial Owner Password",
-        widget=forms.PasswordInput(render_value=True, attrs={
-            "placeholder": "FieldOps@2026!",
+        widget=forms.PasswordInput(render_value=False, attrs={
+            "placeholder": "Leave blank to email an activation link",
             "autocomplete": "new-password",
+            "minlength": "8",
         }),
-        help_text="Initial password for owner login (default: FieldOps@2026!). The owner can change this in their dashboard."
+        help_text="Minimum 8 characters. Leave blank to send an activation link to the owner."
     )
     timezone = TimezoneChoiceField(
         initial="UTC",

@@ -46,7 +46,7 @@ def is_client_membership(membership) -> bool:
             return True
         return False
 
-    # Staff / internal roles are never client personas
+    # Staff / internal roles or explicit internal permissions are never pure client personas
     try:
         from apps.rbac.models import MembershipRole
         role_keys = set(MembershipRole.objects.filter(membership=membership).values_list("role__system_key", flat=True))
@@ -57,6 +57,24 @@ def is_client_membership(membership) -> bool:
         }
         if role_keys & staff_roles:
             return False
+        if getattr(membership, "pk", None):
+            client_allowed = {
+                "incident.report_owned",
+                "incident.view_owned",
+                "incident.view_assigned",
+                "incident.attach",
+                "incident.confirm",
+                "qr.scan",
+                "user.self",
+            }
+            assigned_codes = set(
+                MembershipRole.objects.filter(
+                    membership=membership,
+                    role__role_permissions__permission__code__isnull=False,
+                ).values_list("role__role_permissions__permission__code", flat=True)
+            )
+            if any(not p.startswith("portal.request.") and p not in client_allowed for p in assigned_codes):
+                return False
     except Exception:
         pass
 

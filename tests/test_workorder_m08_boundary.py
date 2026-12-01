@@ -180,7 +180,13 @@ def test_api_reference_and_validation_endpoints_remain_pending(org_a, site_a1, m
     order.refresh_from_db()
     assert order.checklist_status == "PENDING"
 
-    validation = api.post(f"/api/v1/work-orders/{order.pk}/validate-checklist/", {}, format="json")
+    planner_validation = api.post(f"/api/v1/work-orders/{order.pk}/validate-checklist/", {}, format="json")
+    assert planner_validation.status_code == 403
+
+    technician = make_member(org_a, "m08-api-tech@example.test", "technician")
+    WorkOrder.objects.filter(pk=order.pk).update(assigned_to=technician)
+    tech_api = as_user(technician.user, org_a)
+    validation = tech_api.post(f"/api/v1/work-orders/{order.pk}/validate-checklist/", {}, format="json")
     assert validation.status_code == 409
     assert validation.data["is_valid"] is False
     assert validation.data["integration_status"] == "Checklist Engine integration pending."

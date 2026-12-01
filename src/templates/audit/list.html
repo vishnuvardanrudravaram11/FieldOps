@@ -387,5 +387,40 @@
   </div>
 </div>
 
+<!-- Evidence Package Quick Download -->
+<div class="row g-3 mt-4" id="evidence-generator">
+  <div class="col-12 col-lg-6">
+    <div class="fx-card p-3 shadow-sm h-100">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        {% icon 'package' 20 %}
+        <h6 class="fw-bold mb-0">Work Order Evidence Package Generator (ZIP)</h6>
+      </div>
+      <p class="small text-body-secondary mb-3">
+        Compiles the complete audit-ready evidentiary archive for any work order: lifecycle timeline, checklist answers &amp; findings, labor/material logs, SLA tracking, attached files, and SHA-256 checksum manifest.
+      </p>
+      <form id="evidence-form" class="d-flex gap-2">
+        <input type="text" id="wo-evidence-id" class="form-control form-control-sm" placeholder="Work Order UUID (e.g. b8f...)" required aria-label="Work Order UUID">
+        <button type="submit" class="btn btn-sm btn-outline-primary text-nowrap">Download ZIP Archive</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <div class="fx-card p-3 shadow-sm h-100">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        {% icon 'shield' 20 %}
+        <h6 class="fw-bold mb-0">Immutability &amp; Tamper Protection Verification</h6>
+      </div>
+      <p class="small text-body-secondary mb-2">
+        Audit records in FieldOps Nexus are strictly append-only. UPDATE and DELETE statements are rejected at both the Django ORM layer and through PostgreSQL database-level triggers.
+      </p>
+      <div class="d-flex gap-2 flex-wrap mt-3">
+        <span class="badge bg-light text-dark border">Trigger: audit_immutable_trigger</span>
+        <span class="badge bg-light text-dark border">Isolation: Multi-Tenant TenantQuerySet</span>
+        <span class="badge bg-light text-dark border">Hashing: SHA-256 File Manifests</span>
+      </div>
+    </div>
+  </div>
+</div>
 
 {% endblock %}

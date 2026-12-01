@@ -104,13 +104,32 @@ def _get_attachments_for(agreement) -> list[str]:
         return []
 
 
+def _attachments_by_agreement_id(org, items) -> dict[str, list[str]]:
+    if not items:
+        return {}
+    try:
+        ct = ContentType.objects.get_for_model(CoverageAgreement)
+        ids = [str(ag.pk) for ag in items]
+        att_map: dict[str, list[str]] = {}
+        for obj_id, orig_name in (
+            Attachment.objects.for_organization(org)
+            .filter(content_type=ct, object_id__in=ids)
+            .values_list("object_id", "original_name")
+        ):
+            att_map.setdefault(obj_id, []).append(orig_name)
+        return att_map
+    except Exception:
+        return {}
+
+
 def rows_for(qs, org) -> list[list[str]]:
     """Build column values for all given agreements with query optimization."""
     today = datetime.date.today()
     items = list(
-        qs.select_related("provider", "site", "sla_profile", "renewed_from", "created_by")
+        qs.select_related("provider", "site", "sla_profile", "renewed_from", "renewal", "created_by")
         .prefetch_related("covered_assets__asset", "exclusions", "checks__work_order", "checks__checked_by")
     )
+    att_map = _attachments_by_agreement_id(org, items)
     rows = []
     for ag in items:
         # Covered assets
@@ -150,7 +169,7 @@ def rows_for(qs, org) -> list[list[str]]:
                 defect_reasons.append(f"WO #{wo_ref}: {c.reason}")
 
         # Attachments
-        att_names = _get_attachments_for(ag)
+        att_names = att_map.get(str(ag.pk), [])
 
         row = [
             ag.reference,

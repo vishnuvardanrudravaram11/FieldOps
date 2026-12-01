@@ -35,10 +35,11 @@ Explicitly maps and tests all failed test cases from
   Operational dashboards page (/app/dashboards/) loads with CSP nonces on inline script tags.
 """
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.checklists import services as checklist_services
@@ -520,3 +521,63 @@ def test_ft_ui_041_dashboards_csp_nonce(client, org_a, site_a1, owner_a):
     content = res.content.decode("utf-8")
     assert "<script>" not in content
     assert 'nonce="' in content
+
+
+def test_ft_m06_237_completion_blocked_without_labor(org_a, site_a1, make_asset, make_member):
+    """V3 DEF-001 (FT-M06-237): POST /complete/ without labor returns 409 and never auto-creates fake labor."""
+    planner = make_member(org_a, "ft237-planner@example.test", "maintenance_planner")
+    tech = make_member(org_a, "ft237-tech@example.test", "technician")
+    asset = make_asset(org_a, site_a1, "AST-FT237")
+    start = timezone.now() + timedelta(days=1)
+    wo = wo_services.create_work_order(
+        org_a,
+        site_id=site_a1.pk,
+        asset=asset,
+        membership=planner,
+        actor=planner.user,
+        title="FT237 Labor Gate WO",
+        work_type=WorkOrder.WorkType.PREVENTIVE,
+        planned_start=start,
+        planned_end=start + timedelta(hours=2),
+        due_at=start + timedelta(days=1),
+        priority=WorkOrder.Priority.MEDIUM,
+    )
+    wo = wo_services.plan_work_order(
+        wo,
+        membership=planner,
+        actor=planner.user,
+        planned_start=start,
+        planned_end=start + timedelta(hours=2),
+        due_at=start + timedelta(days=1),
+        estimated_hours=Decimal("2.0"),
+    )
+    wo = wo_services.assign_work_order(wo, membership=planner, actor=planner.user, assignee_id=tech.pk)
+    wo = wo_services.dispatch_work_order(wo, membership=planner, actor=planner.user)
+    wo = wo_services.start_work_order(wo, membership=tech, actor=tech.user)
+    from apps.workorders.checklist_adapter import record_external_validation
+    wo.checklist_instance_ref = f"ft237:{wo.pk}"
+    record_external_validation(wo, status="COMPLETED", validation_state="VALID", completed_at=timezone.now())
+    wo.save(update_fields=["checklist_instance_ref", "checklist_status", "checklist_validation_state", "checklist_completed_at", "checklist_validated_at", "updated_at"])
+
+    client = APIClient()
+    client.force_authenticate(user=tech.user)
+    res_complete = client.post(
+        f"/api/v1/work-orders/{wo.pk}/complete/",
+        {"expected_version": wo.version, "resolution_notes": "FT enough characters here"},
+        format="json",
+        HTTP_X_ORGANIZATION=org_a.slug,
+    )
+    assert res_complete.status_code == 409, res_complete.content
+    assert res_complete.json()["error"]["code"] == "labor_required"
+
+    res_review = client.post(
+        f"/api/v1/work-orders/{wo.pk}/submit-for-review/",
+        {"expected_version": wo.version},
+        format="json",
+        HTTP_X_ORGANIZATION=org_a.slug,
+    )
+    assert res_review.status_code == 409
+
+    wo.refresh_from_db()
+    assert wo.status == WorkOrder.Status.IN_PROGRESS
+    assert wo.labor_entries.count() == 0

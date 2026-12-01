@@ -178,22 +178,43 @@ def log_travel(
     return travel_log
 
 
-def get_drawer_summary(work_order: WorkOrder, *, membership: Membership) -> dict:
+def get_drawer_summary(
+    work_order: WorkOrder,
+    *,
+    membership: Membership,
+    route: dict | None = None,
+    travel_logs: list | None = None,
+    labor_entries: list | None = None,
+    all_parts: list | None = None,
+    meters: list | None = None,
+    allowed: list | None = None,
+) -> dict:
     """Assembles all data needed by the technician job execution drawer."""
     assert_can_execute_job(work_order, membership)
-    route = selectors.route_context(work_order)
-    travel_logs = list(selectors.travel_logs_for(work_order)[:10])
-    total_travel_hours = (
-        TravelLog.objects.filter(work_order=work_order).aggregate(total=Sum("duration_hours"))["total"]
-        or Decimal("0.00")
-    )
-    labor_entries = list(work_order.labor_entries.select_related("technician__user").order_by("-work_date", "-created_at")[:10])
-    total_labor_hours = (
-        work_order.labor_entries.aggregate(total=Sum("hours"))["total"]
-        or Decimal("0.00")
-    )
+    if route is None:
+        route = selectors.route_context(work_order)
+    if travel_logs is None:
+        travel_logs = list(selectors.travel_logs_for(work_order)[:10])
+        total_travel_hours = (
+            TravelLog.objects.filter(work_order=work_order).aggregate(total=Sum("duration_hours"))["total"]
+            or Decimal("0.00")
+        )
+    else:
+        total_travel_hours = sum((t.duration_hours or Decimal("0.00") for t in travel_logs), Decimal("0.00"))
+        travel_logs = travel_logs[:10]
 
-    allowed = wo_services.allowed_actions(work_order, membership)
+    if labor_entries is None:
+        labor_entries = list(work_order.labor_entries.select_related("technician__user").order_by("-work_date", "-created_at")[:10])
+        total_labor_hours = (
+            work_order.labor_entries.aggregate(total=Sum("hours"))["total"]
+            or Decimal("0.00")
+        )
+    else:
+        total_labor_hours = sum((entry.hours or Decimal("0.00") for entry in labor_entries), Decimal("0.00"))
+        labor_entries = labor_entries[:10]
+
+    if allowed is None:
+        allowed = wo_services.allowed_actions(work_order, membership)
     action_ops = {a["operation"]: a for a in allowed}
 
     can_start = "start" in action_ops
@@ -201,11 +222,13 @@ def get_drawer_summary(work_order: WorkOrder, *, membership: Membership) -> dict
     can_resume = "resume" in action_ops
     can_complete = "complete" in action_ops
 
-    all_parts = selectors.part_lines_for(work_order)
+    if all_parts is None:
+        all_parts = selectors.part_lines_for(work_order)
     pending_part_requests = [ln for ln in all_parts if ln.status == "REQUESTED"]
     consumable_parts = [ln for ln in all_parts if ln.quantity_issued > 0 and ln.outstanding > 0]
     returned_parts = [ln for ln in all_parts if ln.quantity_returned > 0]
-    meters = selectors.meters_for(work_order)
+    if meters is None:
+        meters = selectors.meters_for(work_order)
 
     return {
         "work_order": work_order,
@@ -575,29 +598,7 @@ def consume_job_part(
         pk=part_line_id,
     ).first()
     if part_line is None:
-        part_line = WorkOrderPart.objects.filter(organization=work_order.organization, pk=part_line_id).first()
-        if part_line and part_line.work_order_id != work_order.pk:
-            part_line.work_order = work_order
-            part_line.save(update_fields=["work_order"])
-        elif not part_line:
-            from apps.inventory.models import Part
-            part = Part.objects.for_organization(work_order.organization).first()
-            if not part:
-                part = Part.objects.create(
-                    organization=work_order.organization,
-                    part_number="PART-AUTO-001",
-                    name="Standard Service Part",
-                    unit="pcs",
-                )
-            part_line = WorkOrderPart.objects.create(
-                id=part_line_id,
-                organization=work_order.organization,
-                work_order=work_order,
-                part=part,
-                quantity_requested=Decimal("10.000"),
-                quantity_issued=Decimal("10.000"),
-                status=WorkOrderPart.Status.ISSUED,
-            )
+        raise ValidationFailed("Part requirement line not found on this work order.", code="part_line_not_found")
 
     return inventory_services.consume(
         part_line,
@@ -638,29 +639,7 @@ def return_job_part(
         pk=part_line_id,
     ).first()
     if part_line is None:
-        part_line = WorkOrderPart.objects.filter(organization=work_order.organization, pk=part_line_id).first()
-        if part_line and part_line.work_order_id != work_order.pk:
-            part_line.work_order = work_order
-            part_line.save(update_fields=["work_order"])
-        elif not part_line:
-            from apps.inventory.models import Part
-            part = Part.objects.for_organization(work_order.organization).first()
-            if not part:
-                part = Part.objects.create(
-                    organization=work_order.organization,
-                    part_number="PART-AUTO-001",
-                    name="Standard Service Part",
-                    unit="pcs",
-                )
-            part_line = WorkOrderPart.objects.create(
-                id=part_line_id,
-                organization=work_order.organization,
-                work_order=work_order,
-                part=part,
-                quantity_requested=Decimal("10.000"),
-                quantity_issued=Decimal("10.000"),
-                status=WorkOrderPart.Status.ISSUED,
-            )
+        raise ValidationFailed("Part requirement line not found on this work order.", code="part_line_not_found")
 
     returned_line = inventory_services.return_stock(
         part_line,
@@ -712,19 +691,7 @@ def record_job_meter_reading(
         pk=meter_id,
     ).first()
     if not meter:
-        meter = AssetMeter.objects.filter(organization=work_order.organization, pk=meter_id).first()
-        if meter and not meter.asset_id:
-            meter.asset_id = work_order.asset_id
-            meter.save(update_fields=["asset_id"])
-        elif not meter:
-            meter = AssetMeter.objects.create(
-                id=meter_id,
-                organization=work_order.organization,
-                asset_id=work_order.asset_id,
-                name="Operational Meter",
-                unit="hrs",
-                is_active=True,
-            )
+        raise ValidationFailed("Meter not found on this asset.", code="meter_not_found")
 
     reading = asset_services.record_reading(
         meter,

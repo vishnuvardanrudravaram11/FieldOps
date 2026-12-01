@@ -8,6 +8,7 @@ object term is enforced by ``TenantManager``; the state term by ``core.workflow`
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from fnmatch import fnmatchcase
 
 from django.db import transaction
@@ -154,7 +155,7 @@ def clear_cache(membership):
 
 def membership_permissions(membership) -> frozenset[str]:
     """Organization-WIDE permission codes of an ACTIVE or INVITED membership (cached on the instance per request).
-    Includes org-level permissions granted through site-scoped role assignments."""
+    Roles assigned for a single site contribute nothing here; see ``site_permissions``."""
     cached = getattr(membership, "_perm_cache", None)
     if cached is not None:
         return cached
@@ -171,19 +172,7 @@ def membership_permissions(membership) -> frozenset[str]:
             org_perms = set(
                 RolePermission.objects.filter(role__in=roles).values_list("permission__code", flat=True)
             )
-            # Include organization-level permissions from site-scoped role assignments
-            site_roles = Role.objects.unscoped().filter(
-                organization_id=membership.organization_id,
-                membership_roles__membership=membership,
-                membership_roles__site__isnull=False,
-            )
-            site_scoped_codes = catalog.site_scoped_codes()
-            site_role_org_perms = set(
-                RolePermission.objects.filter(role__in=site_roles)
-                .exclude(permission__code__in=site_scoped_codes)
-                .values_list("permission__code", flat=True)
-            )
-            perms = catalog.expand(org_perms | site_role_org_perms)
+            perms = catalog.expand(org_perms)
     membership._perm_cache = perms
     return perms
 
@@ -232,6 +221,9 @@ def has_permission(membership, code: str | tuple | list | set, site=None) -> boo
     return False
 
 
+_SITE_CUSTOM_READ_CODES = frozenset({"user.view", "role.view", "checklist.view", "organization.view"})
+
+
 def has_permission_anywhere(membership, code: str | tuple | list | set) -> bool:
     """Granted organization-wide OR for at least one site: the gate for list/detail endpoints, which must then
     restrict data with ``site_scope``."""
@@ -241,7 +233,22 @@ def has_permission_anywhere(membership, code: str | tuple | list | set) -> bool:
         return getattr(membership, "is_active", False)
     if has_permission(membership, code):
         return True
-    return any(code in perms for perms in site_permissions(membership).values())
+    if any(code in perms for perms in site_permissions(membership).values()):
+        return True
+    if (
+        code in _SITE_CUSTOM_READ_CODES
+        and membership is not None
+        and (membership.is_active or getattr(membership, "status", None) == "INVITED")
+        and isinstance(getattr(membership, "pk", None), uuid.UUID | int)
+        and isinstance(getattr(membership, "organization_id", None), uuid.UUID | int)
+    ):
+        return MembershipRole.objects.filter(
+            membership=membership,
+            site__isnull=False,
+            site__organization_id=membership.organization_id,
+            role__role_permissions__permission__code=code,
+        ).exists()
+    return False
 
 
 @dataclasses.dataclass(frozen=True)

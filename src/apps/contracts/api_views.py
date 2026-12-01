@@ -492,7 +492,7 @@ class AgreementViewSet(TenantAPIMixin, viewsets.ViewSet):
 
 
 @extend_schema(parameters=[query_param("asset", "asset id (required)", OpenApiTypes.UUID, required=True),
-                           query_param("work_type", "CORRECTIVE | PREVENTIVE | INSPECTION | INSTALLATION | OTHER"),
+                           query_param("work_type", "CORRECTIVE | PREVENTIVE | INSPECTION | INSTALLATION | EMERGENCY | OTHER"),
                            query_param("date", "reference date YYYY-MM-DD (default today)", OpenApiTypes.DATE)],
                responses=CoverageResultSerializer)
 class CoverageViewSet(TenantAPIMixin, viewsets.ViewSet):
@@ -503,7 +503,7 @@ class CoverageViewSet(TenantAPIMixin, viewsets.ViewSet):
     @extend_schema(
         parameters=[
             query_param("asset", "asset id (required)", OpenApiTypes.UUID, required=True),
-            query_param("work_type", "CORRECTIVE | PREVENTIVE | INSPECTION | INSTALLATION | OTHER"),
+            query_param("work_type", "CORRECTIVE | PREVENTIVE | INSPECTION | INSTALLATION | EMERGENCY | OTHER"),
             query_param("date", "reference date YYYY-MM-DD (default today)", OpenApiTypes.DATE),
         ],
         responses=CoverageResultSerializer,
