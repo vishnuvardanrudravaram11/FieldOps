@@ -1481,70 +1481,63 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
-      // Touch / Swipe support for mobile devices
-
+      // Touch / Swipe support for mobile devices (with inertial card scroll-snap)
       let touchStartX = 0;
-
+      let touchLastX = 0;
+      let touchLastTime = 0;
+      let touchVelocity = 0;
       let touchStartScroll = 0;
-
       let isTouching = false;
 
-
-
       container.addEventListener('touchstart', (e) => {
-
         if (e.touches.length === 1) {
-
           isTouching = true;
-
           rowState.isHovered = true;
-
           touchStartX = e.touches[0].clientX;
-
+          touchLastX = touchStartX;
+          touchLastTime = performance.now();
+          touchVelocity = 0;
           touchStartScroll = rowState.scrollPos;
-
         }
-
       }, { passive: true });
-
-
 
       container.addEventListener('touchmove', (e) => {
-
         if (!isTouching || e.touches.length !== 1) return;
+        const nowX = e.touches[0].clientX;
+        const nowTime = performance.now();
+        const dt = Math.max(1, nowTime - touchLastTime);
+        touchVelocity = (nowX - touchLastX) / dt;
+        touchLastX = nowX;
+        touchLastTime = nowTime;
 
-        const deltaX = e.touches[0].clientX - touchStartX;
-
+        const deltaX = nowX - touchStartX;
         let newPos = touchStartScroll - deltaX;
-
         while (newPos < 0 && rowState.singleSetWidth > 0) newPos += rowState.singleSetWidth;
-
         while (newPos >= rowState.singleSetWidth && rowState.singleSetWidth > 0) newPos -= rowState.singleSetWidth;
-
         rowState.scrollPos = newPos;
-
         track.style.transform = `translate3d(${-rowState.scrollPos}px, 0, 0)`;
-
       }, { passive: true });
 
-
-
       const finishTouch = () => {
-
         if (isTouching) {
-
           isTouching = false;
-
           rowState.isHovered = false;
-
+          const step = rowState.cardStep || 315;
+          const moved = Math.abs(touchLastX - touchStartX);
+          if (moved > 8 && step > 0 && cardCount > 0) {
+            const projectedPos = rowState.scrollPos - touchVelocity * 110;
+            const rawSnapIdx = Math.round(projectedPos / step);
+            const snapOffset = rawSnapIdx * step - rowState.scrollPos;
+            const wrappedIdx = ((rawSnapIdx % cardCount) + cardCount) % cardCount;
+            syncActiveCard(wrappedIdx);
+            if (Math.abs(snapOffset) >= 1) {
+              smoothScrollBy(snapOffset);
+            }
+          }
         }
-
       };
 
-
-
       container.addEventListener('touchend', finishTouch, { passive: true });
-
       container.addEventListener('touchcancel', finishTouch, { passive: true });
 
 

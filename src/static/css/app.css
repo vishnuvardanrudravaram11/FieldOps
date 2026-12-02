@@ -1904,16 +1904,23 @@ body.fx-app {
   z-index: 99999;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, width 0.3s ease;
+  transition: opacity 0.16s ease-out;
 }
 
-.fx-global-loader.is-active,
-.fx-global-loader.htmx-request,
-.htmx-request .fx-global-loader,
-body.htmx-request .fx-global-loader {
+.fx-global-loader.is-active {
   opacity: 1;
-  width: 90%;
-  animation: fxLoaderSlide 1.2s ease-in-out infinite;
+  width: 88%;
+  animation: fxLoaderGoalStart 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards, fxLoaderSlide 1.2s linear infinite;
+}
+
+@keyframes fxLoaderGoalStart {
+  0% {
+    width: 38%;
+  }
+
+  100% {
+    width: 88%;
+  }
 }
 
 @keyframes fxLoaderSlide {
@@ -2838,4 +2845,24 @@ div.invalid-feedback ~ div.invalid-feedback,
 div.field-error-message ~ div.invalid-feedback,
 div.invalid-feedback ~ div.field-error-message {
   display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-global-loader.is-active,
+  .fx-skeleton,
+  body:not(.dark) .fx-skeleton,
+  .fx-toast-message {
+    animation: none !important;
+  }
+
+  .fx-nav-link,
+  .fx-nav-link .fx-icon,
+  .card,
+  .fx-data-table tbody tr,
+  .fx-job-step-card,
+  .form-control,
+  .form-select,
+  .fx-global-loader {
+    transition: none !important;
+  }
 }

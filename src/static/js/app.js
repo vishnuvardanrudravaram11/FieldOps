@@ -10,23 +10,61 @@
     if (ph) ph.style.display = "inline-block";
   }, true);
 
-  // Confirmation dialogs: <button data-confirm="Message" data-confirm-title="Title">
+  // Confirmation dialogs: <button data-confirm="Message" data-confirm-title="Title" [data-confirm-type="Exact Name"] [data-confirm-ok-label="Delete"]>
   document.addEventListener("click", function (ev) {
     var btn = ev.target.closest("[data-confirm]");
     if (!btn || btn.dataset.confirmed === "1") return;
     ev.preventDefault();
     var dlg = document.getElementById("fx-confirm");
+    if (!dlg) return;
+    var okBtn = document.getElementById("fx-confirm-ok");
+    var typeWrap = document.getElementById("fx-confirm-type-wrap");
+    var typeLabel = document.getElementById("fx-confirm-type-label");
+    var typeInput = document.getElementById("fx-confirm-type-input");
+    var expectedType = (btn.dataset.confirmType || "").trim();
+
     document.getElementById("fx-confirm-title").textContent = btn.dataset.confirmTitle || "Please confirm";
     document.getElementById("fx-confirm-text").textContent = btn.dataset.confirm;
+    if (okBtn) okBtn.textContent = btn.dataset.confirmOkLabel || "Confirm";
+
+    var onTypeInput = null;
+    if (typeWrap && typeInput && okBtn) {
+      if (expectedType) {
+        typeWrap.hidden = false;
+        if (typeLabel) typeLabel.textContent = 'Type "' + expectedType + '" to confirm:';
+        typeInput.value = "";
+        typeInput.placeholder = expectedType;
+        okBtn.disabled = true;
+        onTypeInput = function () {
+          okBtn.disabled = typeInput.value.trim() !== expectedType;
+        };
+        typeInput.addEventListener("input", onTypeInput);
+      } else {
+        typeWrap.hidden = true;
+        typeInput.value = "";
+        okBtn.disabled = false;
+      }
+    }
+
     dlg.returnValue = "";
     dlg.addEventListener("close", function onClose() {
       dlg.removeEventListener("close", onClose);
+      if (typeInput && onTypeInput) typeInput.removeEventListener("input", onTypeInput);
+      if (typeWrap) typeWrap.hidden = true;
+      if (typeInput) typeInput.value = "";
+      if (okBtn) {
+        okBtn.disabled = false;
+        okBtn.textContent = "Confirm";
+      }
       if (dlg.returnValue === "ok") {
         btn.dataset.confirmed = "1";
         if (btn.form && btn.form.requestSubmit) { btn.form.requestSubmit(btn); } else { btn.click(); }
       }
     });
     dlg.showModal();
+    if (expectedType && typeInput) {
+      try { typeInput.focus(); } catch (e) { }
+    }
   });
 
   // Drawer: <button data-drawer-open="id"> / <button data-drawer-close>
@@ -68,6 +106,50 @@ document.addEventListener("keydown", function (e) {
     }
   }
 });
+
+// Touch fling-to-dismiss for mobile navigation and offcanvas execution drawers
+(function () {
+  var startX = 0, startY = 0, startAt = 0, tracking = false;
+  document.addEventListener("touchstart", function (ev) {
+    if (!ev.touches || ev.touches.length !== 1) return;
+    if (ev.target.closest("canvas, [data-signature], input, textarea, select, .table-responsive")) {
+      tracking = false;
+      return;
+    }
+    var navOpen = document.querySelector("#fx-layout.fx-nav-open");
+    var offcanvasOpen = document.querySelector(".offcanvas-end.show");
+    if (!navOpen && !offcanvasOpen) { tracking = false; return; }
+    startX = ev.touches[0].clientX;
+    startY = ev.touches[0].clientY;
+    startAt = Date.now();
+    tracking = true;
+  }, { passive: true });
+
+  document.addEventListener("touchend", function (ev) {
+    if (!tracking || !ev.changedTouches || !ev.changedTouches.length) return;
+    tracking = false;
+    var dx = ev.changedTouches[0].clientX - startX;
+    var dy = ev.changedTouches[0].clientY - startY;
+    var dt = Math.max(1, Date.now() - startAt);
+    var velocity = Math.abs(dx) / dt;
+    // Trigger on clear horizontal drag (> 56px) or fast flick (>= 0.35 px/ms over >= 32px)
+    if (Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
+    if (Math.abs(dx) < 32 || (Math.abs(dx) < 56 && velocity < 0.35)) return;
+
+    if (dx > 0) {
+      var drawer = document.querySelector(".offcanvas-end.show");
+      if (drawer && window.bootstrap && bootstrap.Offcanvas) {
+        var inst = bootstrap.Offcanvas.getInstance(drawer);
+        if (inst) inst.hide();
+      }
+    } else {
+      var layout = document.getElementById("fx-layout");
+      if (layout && layout.classList.contains("fx-nav-open")) {
+        layout.classList.remove("fx-nav-open");
+      }
+    }
+  }, { passive: true });
+})();
 
 /* Asset form: choosing another category reloads the form with the typed values so the category's custom attributes
    appear (the server builds and validates those fields) without reloading the host page. */
@@ -425,34 +507,54 @@ document.addEventListener("DOMContentLoaded", function () {
 })();
 
 
-/* Global HTMX Loading Bar & Modal Event Management */
-document.body.addEventListener("htmx:configRequest", function () {
-  var bar = document.getElementById("global-loading-indicator");
-  if (bar) { bar.classList.add("is-active"); }
-});
+/* Global HTMX Loading Bar (300ms spinner delay to prevent flicker on fast swaps) & Modal Event Management */
+(function () {
+  var loaderTimer = null;
+  var pendingRequests = 0;
 
-document.body.addEventListener("htmx:afterOnLoad", function () {
-  var bar = document.getElementById("global-loading-indicator");
-  if (bar) { bar.classList.remove("is-active"); }
-});
+  function scheduleLoader() {
+    pendingRequests += 1;
+    if (loaderTimer) return;
+    loaderTimer = setTimeout(function () {
+      loaderTimer = null;
+      if (pendingRequests > 0) {
+        var bar = document.getElementById("global-loading-indicator");
+        if (bar) bar.classList.add("is-active");
+      }
+    }, 300);
+  }
 
-document.body.addEventListener("htmx:responseError", function (evt) {
-  var bar = document.getElementById("global-loading-indicator");
-  if (bar) { bar.classList.remove("is-active"); }
-  var status = evt.detail && evt.detail.xhr ? evt.detail.xhr.status : 500;
-  var msg = "Request failed (" + status + "). Please verify and try again.";
-  if (status === 403) msg = "Access Denied: You do not have permission to perform this action.";
-  else if (status === 404) msg = "Not Found: The requested record does not exist.";
-  else if (status === 400) msg = "Validation Error: Please review required form fields.";
-  else if (status >= 500) msg = "Server Error: Unable to complete your request. Please try again shortly.";
-  window.fxToast(msg, "danger");
-});
+  function settleLoader() {
+    pendingRequests = Math.max(0, pendingRequests - 1);
+    if (pendingRequests === 0) {
+      if (loaderTimer) {
+        clearTimeout(loaderTimer);
+        loaderTimer = null;
+      }
+      var bar = document.getElementById("global-loading-indicator");
+      if (bar) bar.classList.remove("is-active");
+    }
+  }
 
-document.body.addEventListener("htmx:sendError", function () {
-  var bar = document.getElementById("global-loading-indicator");
-  if (bar) { bar.classList.remove("is-active"); }
-  window.fxToast("Network communication error. Please check your internet connection.", "danger");
-});
+  document.addEventListener("htmx:beforeRequest", scheduleLoader);
+  document.addEventListener("htmx:afterRequest", settleLoader);
+  document.addEventListener("htmx:requestError", settleLoader);
+  document.body.addEventListener("htmx:responseError", function (evt) {
+    settleLoader();
+    var status = evt.detail && evt.detail.xhr ? evt.detail.xhr.status : 500;
+    var msg = "Request failed (" + status + "). Please verify and try again.";
+    if (status === 403) msg = "Access Denied: You do not have permission to perform this action.";
+    else if (status === 404) msg = "Not Found: The requested record does not exist.";
+    else if (status === 400) msg = "Validation Error: Please review required form fields.";
+    else if (status >= 500) msg = "Server Error: Unable to complete your request. Please try again shortly.";
+    window.fxToast(msg, "danger");
+  });
+
+  document.body.addEventListener("htmx:sendError", function () {
+    settleLoader();
+    window.fxToast("Network communication error. Please check your internet connection.", "danger");
+  });
+})();
 
 /* Universal HTMX Modal Controller (Sites, Assets, Checklists, Work Orders) */
 document.body.addEventListener("htmx:afterSwap", function (evt) {
@@ -584,6 +686,17 @@ document.addEventListener("click", function (e) {
 /* ==========================================================================
    Universal Form Validation & Feedback System
    ========================================================================== */
+window.fxNormalizePhoneInput = function (raw) {
+  if (!raw) return "";
+  return String(raw)
+    .trim()
+    .replace(/^tel:\s*/i, "")
+    .replace(/[\u00a0\s]+/g, " ")
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/(\d)\.(?=\d)/g, "$1-")
+    .trim();
+};
+
 (function () {
   function getFieldLabel(field) {
     if (!field) return "This field";
@@ -717,17 +830,21 @@ document.addEventListener("click", function (e) {
     }
 
     if (isValid && field.type === "tel" && field.value.trim()) {
-      var telVal = field.value.trim();
+      var telVal = window.fxNormalizePhoneInput(field.value);
+      if (telVal !== field.value) field.value = telVal;
       var digitsOnly = telVal.replace(/\D/g, "");
       if (!/^[0-9+\s()-]+$/.test(telVal)) {
         isValid = false;
         customMsg = "Phone must contain only numbers (e.g. 9876543210 or +91 98765 43210).";
-      } else {
-        var nationalDigits = telVal.startsWith("+91") ? digitsOnly.slice(2) : (telVal.startsWith("+") ? "" : digitsOnly);
-        if (nationalDigits.length !== 10) {
-          isValid = false;
-          customMsg = "Phone number must be exactly 10 digits (e.g. 9876543210 or +91 98765 43210).";
-        }
+      } else if (telVal.startsWith("+91") && digitsOnly.slice(2).length !== 10) {
+        isValid = false;
+        customMsg = "Phone number must be exactly 10 digits (e.g. 9876543210 or +91 98765 43210).";
+      } else if (!telVal.startsWith("+") && digitsOnly.length !== 10) {
+        isValid = false;
+        customMsg = "Phone number must be exactly 10 digits (e.g. 9876543210 or +91 98765 43210).";
+      } else if (telVal.startsWith("+") && (digitsOnly.length < 7 || digitsOnly.length > 15)) {
+        isValid = false;
+        customMsg = "International phone number must be 7 to 15 digits (e.g. +1 (555) 012-3456).";
       }
     }
 
@@ -1157,7 +1274,8 @@ document.addEventListener("click", function (e) {
 
     function validatePhoneField() {
       if (!phoneEl) return true;
-      var phone = (phoneEl.value || "").trim();
+      var phone = window.fxNormalizePhoneInput ? window.fxNormalizePhoneInput(phoneEl.value) : (phoneEl.value || "").trim();
+      if (phone !== phoneEl.value && phone) phoneEl.value = phone;
       if (phone) {
         if (/[a-zA-Z]/.test(phone)) {
           setFieldError(phoneEl, "Phone number cannot contain letters.");
@@ -1179,7 +1297,7 @@ document.addEventListener("click", function (e) {
 
     if (phoneEl) {
       phoneEl.addEventListener("input", function () {
-        var phone = this.value;
+        var phone = this.value.replace(/^tel:\s*/i, "");
         if (/[a-zA-Z]/.test(phone)) {
           setFieldError(this, "Phone number cannot contain letters.");
         } else {
@@ -1365,6 +1483,61 @@ document.addEventListener("click", function (e) {
       }
     });
 
+    function autofillFromIndiaPin(pin) {
+      if (!/^[1-9][0-9]{5}$/.test(pin)) return;
+      var matchedCity = "";
+      var matchedState = "";
+
+      // Exact city lookup from cityPincodes when unambiguous or matching current state
+      var candidateCities = [];
+      Object.keys(cityPincodes).forEach(function (cName) {
+        if (cityPincodes[cName] === pin) candidateCities.push(cName);
+      });
+      if (candidateCities.length > 0) {
+        Object.keys(geoCities).forEach(function (stName) {
+          candidateCities.forEach(function (cName) {
+            if (!matchedState && (geoCities[stName] || []).indexOf(cName) !== -1) {
+              if (!stateEl.value || stateEl.value === stName) {
+                matchedState = stName;
+                matchedCity = cName;
+              }
+            }
+          });
+        });
+      }
+
+      // Unique 2-digit circle prefix fallback (Tesler's law: infer state cleanly)
+      if (!matchedState) {
+        var prefix = pin.substring(0, 2);
+        var stateMatches = [];
+        Object.keys(indiaStatePin).forEach(function (stName) {
+          if (indiaStatePin[stName].prefixes.indexOf(prefix) !== -1) {
+            stateMatches.push(stName);
+          }
+        });
+        if (stateMatches.length === 1) {
+          matchedState = stateMatches[0];
+        }
+      }
+
+      if (matchedState && !stateEl.value) {
+        updateStates("IN", matchedState);
+        stateEl.value = matchedState;
+        clearFieldError(stateEl);
+        updateCities(matchedState, matchedCity);
+        if (matchedCity) {
+          cityEl.value = matchedCity;
+          clearFieldError(cityEl);
+        }
+        updateHierarchyVisibility();
+      } else if (matchedCity && stateEl.value === matchedState && !cityEl.value) {
+        updateCities(matchedState, matchedCity);
+        cityEl.value = matchedCity;
+        clearFieldError(cityEl);
+        updateHierarchyVisibility();
+      }
+    }
+
     if (postalEl) {
       postalEl.addEventListener("input", function () {
         var val = this.value.trim();
@@ -1373,6 +1546,7 @@ document.addEventListener("click", function (e) {
           this.value = val.replace(/\D/g, "").substring(0, 6);
           val = this.value;
           if (val.length === 6) {
+            autofillFromIndiaPin(val);
             validatePincode(false);
           } else if (val.length > 0 && val.startsWith("0")) {
             setFieldError(this, "Indian PIN code cannot start with 0.");
@@ -1385,6 +1559,9 @@ document.addEventListener("click", function (e) {
       });
 
       postalEl.addEventListener("blur", function () {
+        if ((countryEl.value || "").toUpperCase() === "IN" && this.value.trim().length === 6) {
+          autofillFromIndiaPin(this.value.trim());
+        }
         validatePincode(true);
       });
     }
@@ -2250,20 +2427,6 @@ document.addEventListener("click", function (e) {
 
   // Enterprise Login Password Visibility Toggle handled by universal .fx-password-toggle
 })();
-
-// Global loading bar during HTMX navigation, filtering and swaps
-  document.addEventListener("htmx:beforeRequest", function () {
-    var l = document.getElementById("global-loading-indicator");
-    if (l) l.classList.add("is-active");
-  });
-  document.addEventListener("htmx:afterRequest", function () {
-    var l = document.getElementById("global-loading-indicator");
-    if (l) l.classList.remove("is-active");
-  });
-  document.addEventListener("htmx:requestError", function () {
-    var l = document.getElementById("global-loading-indicator");
-    if (l) l.classList.remove("is-active");
-  });
 
 
 /* Cross-Tab Authentication Synchronization
