@@ -7,15 +7,26 @@ from django.core.exceptions import ValidationError
 _PHONE_RE = re.compile(r"^[0-9+\s\-()]{7,32}$")
 
 
+def normalize_phone_input(value: str | None) -> str:
+    """Clean harmless formatting noise (tel: links, dots, unicode dashes/spaces) without dropping real digits."""
+    if not value:
+        return ""
+    val = str(value).strip()
+    if not val:
+        return ""
+    val = re.sub(r"^tel:\s*", "", val, flags=re.IGNORECASE)
+    val = val.replace("\u00a0", " ").replace("\u2013", "-").replace("\u2014", "-")
+    val = re.sub(r"(?<=\d)\.(?=\d)", "-", val)
+    return re.sub(r"\s+", " ", val).strip()
+
+
 def validate_phone_number(value: str | None) -> str:
     """Validates phone number format and digit count.
 
     Accepts international and national formats: +94 11 289 9000, (555) 012-3456, etc.
     Requires at least 7 digits and at most 15 digits (ITU-T E.164 standard).
     """
-    if not value:
-        return ""
-    val = value.strip()
+    val = normalize_phone_input(value)
     if not val:
         return ""
     digits = [c for c in val if c.isdigit()]

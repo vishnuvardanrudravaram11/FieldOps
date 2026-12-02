@@ -2297,3 +2297,14 @@
     justify-content: center;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .wo-live-message,
+  .wo-calendar-event,
+  .wo-assignment-dialog,
+  .wo-row-actions a,
+  .wo-row-actions button {
+    animation: none !important;
+    transition: none !important;
+  }
+}

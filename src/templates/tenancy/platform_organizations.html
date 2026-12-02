@@ -110,10 +110,14 @@
                     Cancel Deletion
                   </button>
                 </form>
-                <form method="post" action="{% url 'platform_admin:organization_delete_now' org.pk %}" class="d-inline"
-                      data-confirm="Permanently delete organization '{{ org.name|escapejs }}' right now? This will immediately remove all data and cannot be undone.">
+                <form method="post" action="{% url 'platform_admin:organization_delete_now' org.pk %}" class="d-inline">
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-danger" title="Permanently delete organization immediately">
+                  <button type="submit" class="btn btn-sm btn-danger"
+                          title="Permanently delete organization immediately"
+                          data-confirm-title="Permanently Delete Organization"
+                          data-confirm="Immediately delete '{{ org.name|escapejs }}' and permanently erase all sites, assets, work orders, inventory, and user memberships? This action cannot be undone."
+                          data-confirm-type="{{ org.name }}"
+                          data-confirm-ok-label="Permanently Delete">
                     <i class="bi bi-trash3 me-1"></i> Delete Now
                   </button>
                 </form>

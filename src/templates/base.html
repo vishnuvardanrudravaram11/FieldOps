@@ -9,7 +9,7 @@
     <link id="favicon" rel="icon" type="image/png" href="{% static 'images/favicon.png' %}" />
     <link rel="apple-touch-icon" href="{% static 'images/logo-icon.png' %}" />
     <link rel="stylesheet" href="{% static 'lib/bootstrap.min.css' %}" />
-    <link rel="stylesheet" href="{% static 'css/app.css' %}?v=4.6" />
+    <link rel="stylesheet" href="{% static 'css/app.css' %}?v=4.7" />
     <style>
       /* Hide spin buttons / counter controls on number inputs */
       input[type="number"]::-webkit-outer-spin-button,
@@ -36,6 +36,10 @@
       <form method="dialog">
         <h2 class="h5" id="fx-confirm-title">Please confirm</h2>
         <p id="fx-confirm-text" class="text-body-secondary"></p>
+        <div id="fx-confirm-type-wrap" class="mb-3" hidden>
+          <label for="fx-confirm-type-input" class="form-label small fw-semibold" id="fx-confirm-type-label"></label>
+          <input type="text" id="fx-confirm-type-input" class="form-control form-control-sm" autocomplete="off" spellcheck="false" />
+        </div>
         <div class="d-flex justify-content-end gap-2">
           <button value="cancel" class="btn btn-outline-secondary">
             Cancel
@@ -48,7 +52,7 @@
     </dialog>
     <script src="{% static 'lib/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'lib/htmx.min.js' %}"></script>
-    <script src="{% static 'js/app.js' %}?v=5.1"></script>
+    <script src="{% static 'js/app.js' %}?v=5.2"></script>
     {% block scripts %}{% endblock %}
   </body>
 </html>
