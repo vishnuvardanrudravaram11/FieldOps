@@ -2,9 +2,7 @@
 Phase 1 Baseline Playwright Acceptance Test Suite (BL-01 to BL-12).
 Verifies baseline health across primary user journeys and critical application areas.
 """
-import json
-import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page
 
 
 def test_bl01_application_health(page: Page, base_url: str):

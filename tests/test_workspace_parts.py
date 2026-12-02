@@ -3,6 +3,7 @@ Tests for Phase 1 of Technician Parts Consumption:
 Validates data selector layer in apps.workspace.selectors for inventory part lines.
 """
 from decimal import Decimal
+
 import pytest
 
 from apps.inventory import services as inventory

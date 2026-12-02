@@ -1,14 +1,15 @@
 """Comprehensive test suite verifying FieldOps Nexus Application Performance Optimizations."""
 import uuid
 from unittest.mock import MagicMock, patch
+
 import pytest
 from django.conf import settings
 from django.core.cache import cache
 from django.test import RequestFactory
 
 from apps.ui.context_processors import shell
-from apps.workspace.views import MyJobsView
 from apps.workorders.models import WorkOrder
+from apps.workspace.views import MyJobsView
 
 
 def test_session_engine_configured_for_cached_db():
@@ -92,7 +93,7 @@ def test_my_jobs_view_full_render_uses_single_aggregation():
         "total": 20,
     }
 
-    with patch("apps.workspace.views.selectors.my_jobs") as mock_my_jobs, \
+    with patch("apps.workspace.views.selectors.my_jobs"), \
          patch("apps.workspace.views.selectors.daily_capacity_summary") as mock_capacity, \
          patch("apps.workspace.views.paginate_dashboard_queryset") as mock_paginate, \
          patch.object(WorkOrder.objects, "for_organization") as mock_for_org, \

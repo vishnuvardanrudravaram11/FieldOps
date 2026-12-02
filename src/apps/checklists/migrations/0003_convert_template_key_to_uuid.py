@@ -14,9 +14,9 @@ class Migration(migrations.Migration):
             DO $$
             BEGIN
                 IF EXISTS (
-                    SELECT 1 FROM information_schema.columns 
-                    WHERE table_name = 'checklists_checklisttemplate' 
-                      AND column_name = 'key' 
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'checklists_checklisttemplate'
+                      AND column_name = 'key'
                       AND data_type = 'character varying'
                 ) THEN
                     DROP INDEX IF EXISTS checklists_checklisttemplate_key_76e9061e_like;

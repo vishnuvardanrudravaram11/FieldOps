@@ -2,9 +2,8 @@
 Verifies that least-privilege database permissions remove TRUNCATE and DDL permissions
 from application runtime roles while preserving SELECT, INSERT, UPDATE, and DELETE.
 """
-from django.db import connection
 import pytest
-
+from django.db import connection
 from scripts.harden_db_roles import grant_statements, role_attribute_statements
 
 
@@ -38,7 +37,7 @@ def test_postgres_truncate_privilege_removal_verified():
             pytest.skip("Test requires PostgreSQL engine")
 
         cursor.execute("SELECT current_user;")
-        current_admin = cursor.fetchone()[0]
+        cursor.fetchone()[0]
 
         # Create temporary role for testing
         cursor.execute("""

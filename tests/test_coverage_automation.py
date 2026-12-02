@@ -1,17 +1,21 @@
 import datetime
-from django.test import TestCase, Client
+
+from django.test import Client, TestCase
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.assets.models import Asset, AssetCategory
-from apps.contracts.models import CoverageAgreement, CoveredAsset, CoverageExclusion, ServiceProvider, CoverageCheck
 from apps.contracts import services as contracts_services
-from apps.incidents.models import ServiceRequest
+from apps.contracts.models import (
+    CoverageAgreement,
+    CoverageExclusion,
+    CoveredAsset,
+    ServiceProvider,
+)
 from apps.incidents import services as incident_services
-from apps.rbac.models import Role, MembershipRole
+from apps.rbac.models import MembershipRole, Role
 from apps.sites.models import Site
-from apps.tenancy.models import Organization, Membership
-from apps.workorders.models import WorkOrder
+from apps.tenancy.models import Membership, Organization
 from apps.workorders import services as wo_services
 from apps.workorders.assignment_rules import schedule_warnings
 
@@ -247,7 +251,7 @@ class CoverageAutomationTests(TestCase):
     def test_tenant_isolation_cross_tenant_coverage_blocked(self):
         org2 = Organization.objects.create(name="Competitor Org", slug="competitor-org")
         cat2 = AssetCategory.objects.create(organization=org2, name="Other Machinery")
-        asset2 = Asset.objects.create(
+        Asset.objects.create(
             organization=org2, site=self.site, category=cat2, asset_tag="AST-COMP-01", name="Alien Asset",
             status=Asset.Status.ACTIVE
         )

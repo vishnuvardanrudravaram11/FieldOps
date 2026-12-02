@@ -10,29 +10,23 @@ Exercises ALL documented OpenAPI paths (294 paths / 391 operations) plus UI nega
 """
 from __future__ import annotations
 
-import datetime
 import re
 import uuid
 
+import pytest
 from django.conf import settings
-from django.core.management import call_command
 from django.test import Client, override_settings
 from drf_spectacular.generators import SchemaGenerator
-import pytest
 from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.inventory import services as inv
 from apps.incidents import services as inc_services
-from apps.maintenance import services as pm_services
-from apps.rbac import services as rbac
-from apps.sites import services as site_services
+from apps.inventory import services as inv
 from apps.tenancy.models import Membership
 from apps.workorders import services as wo_services
 from tests.phase3_support import wo_in_progress
 from tests.pm_support import make_plan
-
 
 DUMMY_UUID = "00000000-0000-4000-8000-000000000099"
 PUBLIC_AUTH_PATHS = {
@@ -411,6 +405,7 @@ def test_neg_auth_security_and_malformed_payloads(api, org_a, owner_a, make_memb
 def test_neg_rate_limit_jwt_throttle_429(api):
     # Production settings enforce 10/min (test.py bumps to 10000/min); verify live enforcement under production rate
     from django.core.cache import cache
+
     from config.settings import base as base_settings
 
     assert base_settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["login"] == "10/min"

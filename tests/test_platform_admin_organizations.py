@@ -2,7 +2,6 @@ import pytest
 from django.urls import reverse
 
 from apps.tenancy.models import Membership, Organization
-from apps.tenancy import services
 
 pytestmark = pytest.mark.django_db
 
@@ -95,7 +94,7 @@ def test_platform_admin_can_delete_organization_ui(client, platform_admin, org_b
 
     org_b.refresh_from_db()
     assert org_b.is_scheduled_for_deletion is True
-    assert org_b.deletion_reason == "Decommission test" 
+    assert org_b.deletion_reason == "Decommission test"
 
 
 def test_non_platform_admin_blocked_from_delete_organization_ui(client, owner_a, org_b):
@@ -242,7 +241,6 @@ def test_platform_admin_sidebar_has_no_tenant_modules(client, platform_admin):
 
 def test_platform_audit_strictly_excludes_tenant_operational_events(client, platform_admin, org_a):
     from apps.audit import services as audit
-    from apps.audit.models import AuditLog
 
     # Create governance / auth events (allowed)
     audit.record("auth.login", actor=platform_admin, target_repr="Platform Admin Login")

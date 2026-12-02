@@ -2,7 +2,6 @@
 Phase 2.3: Authentication, Authorization, RBAC & Multi-Tenancy Security Audit.
 Verifies permission boundaries, role restrictions, unauthenticated guarding, and CSRF protection.
 """
-import pytest
 from playwright.sync_api import Page
 
 

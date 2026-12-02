@@ -1,4 +1,5 @@
 from decimal import Decimal
+
 from django import forms
 
 from apps.assets.models import Asset, AssetMeter

@@ -218,8 +218,8 @@ def test_home_dashboard_role_tailoring(client, org_a, make_member, role_key, exp
 
 
 def test_hub_dashboard_role_section_isolation(client, org_a, make_member):
-    from apps.sites.models import Site
     from apps.inventory.models import Warehouse
+    from apps.sites.models import Site
     site = Site.objects.create(organization=org_a, name="Alpha Plant 1", code="ALP-01")
     Warehouse.objects.create(organization=org_a, site=site, name="Alpha Store 1")
 
@@ -264,8 +264,8 @@ def test_technician_dashboard_shortcuts_and_nav_enrichment(client, org_a, tech_a
 
 
 def test_technician_dashboard_active_clocked_in_banner_and_queue(client, org_a, tech_a):
-    from apps.sites.models import Site
     from apps.assets.models import Asset, AssetCategory
+    from apps.sites.models import Site
     from apps.workorders.models import WorkOrder
 
     membership = Membership.objects.get(organization=org_a, user=tech_a)
@@ -274,7 +274,7 @@ def test_technician_dashboard_active_clocked_in_banner_and_queue(client, org_a, 
     asset = Asset.objects.create(organization=org_a, site=site, category=cat, name="Centrifugal Pump A1", asset_tag="PUMP-001")
 
     # In-progress job
-    wo_active = WorkOrder.objects.create(
+    WorkOrder.objects.create(
         organization=org_a,
         site=site,
         asset=asset,
@@ -285,7 +285,7 @@ def test_technician_dashboard_active_clocked_in_banner_and_queue(client, org_a, 
         assigned_to=membership,
     )
     # Dispatched job
-    wo_dispatched = WorkOrder.objects.create(
+    WorkOrder.objects.create(
         organization=org_a,
         site=site,
         asset=asset,
@@ -318,10 +318,11 @@ def test_technician_dashboard_active_clocked_in_banner_and_queue(client, org_a, 
 
 
 def test_technician_dashboard_shows_only_assigned_and_no_unassigned(client, org_a, tech_a, owner_a):
-    from apps.sites.models import Site
-    from apps.assets.models import Asset, AssetCategory
-    from apps.workorders.models import WorkOrder
     from django.urls import reverse
+
+    from apps.assets.models import Asset, AssetCategory
+    from apps.sites.models import Site
+    from apps.workorders.models import WorkOrder
 
     membership = Membership.objects.get(organization=org_a, user=tech_a)
     site = Site.objects.create(organization=org_a, name="Test Plant Site", code="TPS-01")
@@ -329,7 +330,7 @@ def test_technician_dashboard_shows_only_assigned_and_no_unassigned(client, org_
     asset = Asset.objects.create(organization=org_a, site=site, category=cat, name="Steam Turbine 1", asset_tag="TRB-001")
 
     # 1. Assigned job to technician
-    wo_assigned = WorkOrder.objects.create(
+    WorkOrder.objects.create(
         organization=org_a,
         site=site,
         asset=asset,
@@ -340,7 +341,7 @@ def test_technician_dashboard_shows_only_assigned_and_no_unassigned(client, org_
         assigned_to=membership,
     )
     # 2. Unassigned job
-    wo_unassigned = WorkOrder.objects.create(
+    WorkOrder.objects.create(
         organization=org_a,
         site=site,
         asset=asset,
@@ -402,7 +403,6 @@ def test_technician_dashboard_shows_only_assigned_and_no_unassigned(client, org_
 def test_client_user_creation_creates_portal_account_and_grants(client, org_a, owner_a, site_a1, make_asset):
     from apps.portal.models import PortalAccount, PortalAssetGrant
     from apps.rbac.models import Role
-    from apps.tenancy import services as tenancy_services
 
     asset = make_asset(org_a, site_a1, "CHILLER-PORTAL-TEST")
     client_role = Role.objects.unscoped().get(organization=org_a, system_key="client_requester")

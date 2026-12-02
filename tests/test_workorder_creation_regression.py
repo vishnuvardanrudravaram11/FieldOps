@@ -1,18 +1,17 @@
-from datetime import timedelta
 import threading
-from django.db import IntegrityError, transaction
+from datetime import timedelta
+
+import pytest
+from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 
-from apps.accounts.models import User
-from apps.assets.models import Asset
 from apps.incidents import services as incident_services
-from apps.sites.models import Site
-from apps.tenancy.models import Membership, Organization
-from apps.workorders.models import WorkOrder
+from apps.tenancy.models import Membership
 from apps.workorders import services as wo_services
+from apps.workorders.models import WorkOrder
 
 
 def _create_approved_incident(org, asset, membership, title="Equipment failure"):
@@ -158,9 +157,6 @@ def test_number_generation_sequence_and_tenant_scoping(org_a, org_b, site_a1, si
     assert wo_b1.order_number == "WO-000001"
 
 
-import pytest
-
-
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_work_order_creation_handles_sequences_without_duplicates(org_a, site_a1, owner_a, make_asset):
     """
@@ -240,7 +236,7 @@ def test_dashboard_and_schedule_board_view_links_visibility_by_role(org_a, site_
     Only Technicians have access to these execution views.
     """
     ops_mgr = make_member(org_a, "ops-manager-check@alpha.test", "operations_manager")
-    planner = make_member(org_a, "planner-check@alpha.test", "maintenance_planner")
+    make_member(org_a, "planner-check@alpha.test", "maintenance_planner")
     tech = make_member(org_a, "tech-check@alpha.test", "technician")
 
     # 1. Operations Manager visiting /app/work-orders/

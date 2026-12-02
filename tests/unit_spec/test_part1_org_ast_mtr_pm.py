@@ -6,27 +6,29 @@ Covers Modules:
 - 3.4 Preventive Maintenance (PM): TC-PM-001 to TC-PM-006
 """
 import uuid
-from datetime import date, datetime, timedelta, timezone as dt_tz
+from datetime import date, timedelta
 from decimal import Decimal
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from apps.tenancy.models import Organization, Membership
 from apps.accounts.models import User
-from apps.rbac.models import Role, MembershipRole
-from apps.sites.models import Site, Zone, OperatingCalendar
-from apps.sites import services as site_services
+from apps.assets import hierarchy
+from apps.assets import services as asset_services
 from apps.assets.models import (
-    Asset, AssetCategory, AssetStatusHistory, AssetLocationHistory,
-    AssetMeter, AssetMeterReading, AssetComponent, AssetStatus, AssetCriticality
+    Asset,
+    AssetCategory,
+    AssetStatus,
+    AssetStatusHistory,
 )
-from apps.assets import services as asset_services, hierarchy
-from apps.maintenance.models import MaintenancePlan, MaintenanceSchedule, MaintenanceCycle
-from apps.maintenance import services as maint_services, recurrence as rec
+from apps.core.exceptions import Conflict, ValidationFailed
+from apps.maintenance import recurrence as rec
+from apps.maintenance import services as maint_services
+from apps.maintenance.models import MaintenanceSchedule
+from apps.sites.models import Site, Zone
+from apps.tenancy.models import Organization
 from apps.workorders.models import WorkOrder
-from apps.core.exceptions import ValidationFailed, Conflict
-
 
 # ==============================================================================
 # Module 3.1: Organization & Site Master (ORG)
@@ -49,8 +51,8 @@ def test_tc_org_002_reject_duplicate_site_code():
     """TC-ORG-002: Negative - Reject Duplicate Site Code within the Same Organization."""
     org = Organization.objects.create(name=f"Org-{uuid.uuid4().hex[:6]}", slug=f"slug-{uuid.uuid4().hex[:6]}")
     code = f"SITE-N1-{uuid.uuid4().hex[:4]}"
-    site1 = Site.objects.create(name="Site North", code=code, organization=org, timezone="UTC")
-    
+    Site.objects.create(name="Site North", code=code, organization=org, timezone="UTC")
+
     site2 = Site(name="Site North Duplicate", code=code, organization=org, timezone="UTC")
     with pytest.raises((ValidationError, Exception)):
         site2.full_clean()
@@ -138,7 +140,7 @@ def test_tc_ast_003_prevent_circular_parent_child_asset_hierarchy():
 
     ast_a = Asset.objects.create(organization=org, asset_tag=f"AST-A-{uuid.uuid4().hex[:4]}", name="A", site=site, category=cat)
     ast_b = Asset.objects.create(organization=org, asset_tag=f"AST-B-{uuid.uuid4().hex[:4]}", name="B", site=site, category=cat)
-    
+
     hierarchy.add_component(ast_a, ast_b, actor=user)
 
     with pytest.raises((ValidationFailed, Conflict)):
@@ -226,7 +228,7 @@ def test_tc_mtr_001_record_valid_incremental_meter_reading():
     meter = asset_services.create_meter(ast, name="Running Hours", unit="h", actor=user)
     t0 = timezone.now() - timedelta(hours=5)
     t1 = timezone.now() - timedelta(hours=1)
-    
+
     asset_services.record_reading(meter, value=1500.0, read_at=t0, actor=user)
     reading2 = asset_services.record_reading(meter, value=1580.5, read_at=t1, actor=user)
 
@@ -247,7 +249,7 @@ def test_tc_mtr_002_reject_decremental_meter_reading():
     meter = asset_services.create_meter(ast, name="Running Hours", unit="h", actor=user)
     t0 = timezone.now() - timedelta(hours=5)
     t1 = timezone.now() - timedelta(hours=1)
-    
+
     asset_services.record_reading(meter, value=1500.0, read_at=t0, actor=user)
 
     with pytest.raises(ValidationFailed):
@@ -283,7 +285,7 @@ def test_tc_mtr_004_trigger_threshold_event_when_meter_exceeds_limit():
 
     k = rec.latest_meter_sequence(start_value=Decimal("1000.0"), interval=Decimal("500.0"), reading=Decimal("1505.0"))
     threshold = rec.meter_threshold(start_value=Decimal("1000.0"), interval=Decimal("500.0"), k=k)
-    
+
     assert k == 1
     assert threshold == Decimal("1500.0")
     assert Decimal("1505.0") >= threshold

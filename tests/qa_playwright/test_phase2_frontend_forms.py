@@ -2,7 +2,6 @@
 Phase 2.1: Frontend Forms, Modals & UI Component Integrity Audit.
 Tests page rendering, validation errors, CSRF tokens, and form workflows across core modules.
 """
-import pytest
 from playwright.sync_api import Page
 
 

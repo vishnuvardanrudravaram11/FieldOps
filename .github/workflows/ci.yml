@@ -1,8 +1,9 @@
 name: CI
 on:
   pull_request:
+    branches: [main, staging, dev]
   push:
-    branches: [main, staging]
+    branches: [main, staging, dev]
 
 jobs:
   test:
@@ -20,6 +21,9 @@ jobs:
     env:
       DJANGO_SETTINGS_MODULE: config.settings.test
       DATABASE_URL: postgres://fieldops:ci_only_password@localhost:5432/fieldops
+      TEST_DATABASE_URL: postgres://fieldops:ci_only_password@localhost:5432/fieldops
+      REDIS_URL: redis://localhost:6379/0
+      CELERY_BROKER_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,6 +35,8 @@ jobs:
         run: |
           python manage.py makemigrations --check --dry-run
           python manage.py migrate --noinput
+      - name: OpenAPI contract validation
+        run: python manage.py spectacular --validate --file /dev/null
       - name: Deployment check
         env:
           DJANGO_SETTINGS_MODULE: config.settings.prod

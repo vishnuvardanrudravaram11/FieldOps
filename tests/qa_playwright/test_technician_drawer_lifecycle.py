@@ -1,5 +1,5 @@
-import pytest
 from playwright.sync_api import Page, expect
+
 
 def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
     login_as(page, "technician@demo.local", "FieldOps-Dev-2026!")
@@ -13,7 +13,7 @@ def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
     print("\n--- FIRST CLICK ---")
     drawer_btn.click()
     page.wait_for_timeout(1000)
-    
+
     # Check states
     state1 = page.evaluate("""() => {
         const outer = document.querySelector('#technicianExecutionDrawer');

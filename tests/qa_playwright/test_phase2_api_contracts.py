@@ -2,7 +2,6 @@
 Phase 2.2: Django Backend & DRF API Contracts Audit.
 Tests response envelope shapes, HTTP status codes, query filtering, pagination, and error responses.
 """
-import pytest
 from playwright.sync_api import Page
 
 

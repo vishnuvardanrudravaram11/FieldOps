@@ -7,6 +7,6 @@ application = get_wsgi_application()
 
 try:
     from django.urls import get_resolver
-    get_resolver().url_patterns
+    _ = get_resolver().url_patterns
 except Exception:
     pass

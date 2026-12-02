@@ -2,7 +2,6 @@ from django.db import migrations
 
 
 def auto_provision_existing_clients(apps, schema_editor):
-    Membership = apps.get_model("tenancy", "Membership")
     MembershipRole = apps.get_model("rbac", "MembershipRole")
     PortalAccount = apps.get_model("portal", "PortalAccount")
     PortalAssetGrant = apps.get_model("portal", "PortalAssetGrant")

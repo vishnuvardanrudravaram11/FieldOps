@@ -1,8 +1,11 @@
-import pytest
 from datetime import time
-from apps.sites.models import Shift
-from apps.sites import services as site_services
+
+import pytest
+
 from apps.core.exceptions import Conflict, ValidationFailed
+from apps.sites import services as site_services
+from apps.sites.models import Shift
+
 
 @pytest.mark.django_db
 def test_create_shift_and_tenant_isolation(org_a, org_b, make_site):

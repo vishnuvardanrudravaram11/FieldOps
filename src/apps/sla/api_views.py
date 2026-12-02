@@ -478,7 +478,7 @@ class SLAProfileViewSet(TenantAPIMixin, viewsets.ViewSet):
                 raise NotFound("Role not found.") from exc
         d.pop("notify_role", None)
         services.create_rule(
-            self._profile(request, pk), notify_role=role, actor=request.user, request=request, **d
+            profile, notify_role=role, actor=request.user, request=request, **d
         )
         return self._out(request, pk)
 

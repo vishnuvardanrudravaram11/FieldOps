@@ -4,28 +4,25 @@ TC-QR-001 through TC-QR-003, TC-ANL-001 through TC-ANL-005.
 """
 import datetime
 from decimal import Decimal
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from tests.phase3_support import wo_in_progress
 
-from apps.assets.models import Asset
 from apps.contracts import services as contract_services
-from apps.contracts.models import CoverageAgreement, CoverageCheck, CoveredAsset, ServiceProvider
-from apps.core.exceptions import Conflict, NotFound, PermissionDenied, ValidationFailed
+from apps.contracts.models import CoverageAgreement, CoveredAsset, ServiceProvider
+from apps.core.exceptions import Conflict, NotFound, ValidationFailed
 from apps.dashboards import metrics
 from apps.identification import services as id_services
 from apps.identification.models import AssetIdentifier
 from apps.incidents.models import Downtime, ServiceRequest
-from apps.incidents import services as incident_services
 from apps.inventory import services as inv_services
-from apps.inventory.models import Part, PartReservation, StockBalance, StockMovement, Warehouse, WorkOrderPart
+from apps.inventory.models import StockBalance, StockMovement, WorkOrderPart
 from apps.sla import services as sla_services
-from apps.sla.models import SLABreach, SLAPauseEvent, SLAProfile, SLATarget, SLATracking
+from apps.sla.models import SLABreach, SLAProfile, SLATarget, SLATracking
 from apps.workorders import services as wo_services
-from apps.workorders import workflow as wo_wf
 from apps.workorders.models import WorkOrder
-from tests.phase3_support import wo_in_progress
-
 
 # =========================================================================
 # 3.8 Module: Spare Parts & Inventory (INV)
@@ -190,7 +187,7 @@ def war_setup(p3):
         contact_name="Support Desk",
         is_active=True,
     )
-    today = datetime.date.today()
+    datetime.date.today()
     warranty = CoverageAgreement.objects.create(
         organization=p3["org"],
         provider=provider,
@@ -495,21 +492,21 @@ def test_tc_anl_001_calculate_mttr_correctly(p3):
         occurred_at=now - datetime.timedelta(hours=20),
     )
     # 3 downtime incidents
-    d1 = Downtime.objects.create(
+    Downtime.objects.create(
         organization=p3["org"],
         request=sr1,
         asset=p3["asset"],
         started_at=now - datetime.timedelta(hours=10),
         ended_at=now - datetime.timedelta(hours=8),  # 2.0 hrs
     )
-    d2 = Downtime.objects.create(
+    Downtime.objects.create(
         organization=p3["org"],
         request=sr2,
         asset=p3["asset"],
         started_at=now - datetime.timedelta(hours=7),
         ended_at=now - datetime.timedelta(hours=3, minutes=30),  # 3.5 hrs
     )
-    d3 = Downtime.objects.create(
+    Downtime.objects.create(
         organization=p3["org"],
         request=sr3,
         asset=p3["asset"],

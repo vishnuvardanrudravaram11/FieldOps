@@ -3,13 +3,14 @@ Tests for Job Completion Screen & Customer Digital Sign-off (Phase 1).
 Validates WorkOrderSignoff schema and get_job_completion_context selector.
 """
 from decimal import Decimal
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
+from apps.workorders import services as wos
 from apps.workorders.models import WorkOrder, WorkOrderLabor, WorkOrderSignoff
 from apps.workspace import selectors as ws_selectors
-from apps.workorders import services as wos
 from tests.phase3_support import wo_in_progress
 
 pytestmark = pytest.mark.django_db
@@ -18,7 +19,7 @@ pytestmark = pytest.mark.django_db
 def test_work_order_signoff_model_creation_and_constraints(p3):
     """Verify WorkOrderSignoff model persists properly with tenant isolation and relations."""
     wo = wo_in_progress(p3)
-    tech = p3["tech"]
+    p3["tech"]
 
     signoff = WorkOrderSignoff.objects.create(
         organization=wo.organization,
@@ -79,6 +80,7 @@ def test_get_job_completion_context_evaluation(p3):
 
     # 3. Add evidence
     from django.core.files.uploadedfile import SimpleUploadedFile
+
     from apps.workspace import services as ws_services
 
     dummy_file = SimpleUploadedFile("evidence_doc.txt", b"Valid text report content for completion verification.", content_type="text/plain")
@@ -343,10 +345,11 @@ def test_job_complete_api_view_negative_paths(p3):
 
 def test_pending_part_request_blocks_completion_until_cancelled_or_issued(inv_, client):
     """Submitting a part request (REQUESTED) blocks job completion across services, API, and UI until cancelled or issued."""
+    from rest_framework.test import APIClient
+
     from apps.core.exceptions import Conflict
     from apps.inventory import services as inv
     from apps.workspace import services as ws_services
-    from rest_framework.test import APIClient
 
     wo = wo_in_progress(inv_, work_type="PREVENTIVE")
     wo.checklist_required = False

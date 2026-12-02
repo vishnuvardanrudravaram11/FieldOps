@@ -1,7 +1,8 @@
 """Tests verifying Dashboard Left-Side Navigation compliance with HPE PRD (HPE-PRD-2026-FOPS02)."""
-import pytest
 from unittest.mock import MagicMock, patch
+
 from django.test import RequestFactory
+
 from apps.ui.context_processors import shell
 
 
@@ -24,7 +25,7 @@ def test_client_portal_sidebar_isolation():
     rf = RequestFactory()
     req = rf.get("/app/portal/")
     req.user = MagicMock(is_authenticated=True, is_platform_admin=False)
-    
+
     # Mock client membership
     membership = MagicMock()
     membership.is_active = True
@@ -47,7 +48,7 @@ def test_owner_admin_full_prd_navigation_sections():
     rf = RequestFactory()
     req = rf.get("/app/")
     req.user = MagicMock(is_authenticated=True, is_platform_admin=False)
-    
+
     membership = MagicMock()
     membership.is_active = True
     membership.portal_account = None
@@ -60,7 +61,7 @@ def test_owner_admin_full_prd_navigation_sections():
 
     from apps.rbac import services as rbac
     from apps.rbac.models import MembershipRole
-    
+
     with patch.object(rbac, "is_owner", return_value=True), \
          patch("apps.ui.context_processors.is_client_membership", return_value=False), \
          patch.object(MembershipRole.objects, "filter") as mock_filter:

@@ -1,7 +1,8 @@
-from decimal import Decimal
 from datetime import timedelta
+from decimal import Decimal
+
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, Client
+from django.test import Client, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -12,10 +13,11 @@ from apps.rbac import services as rbac
 from apps.sites.models import Site
 from apps.tenancy import services as tenancy
 from apps.tenancy.models import Membership
-from apps.workspace import selectors as ws_selectors, services as ws_services
-from apps.workspace.models import TravelLog, WorkNote
-from apps.workorders.models import WorkOrder
 from apps.workorders import services as wo_services
+from apps.workorders.models import WorkOrder
+from apps.workspace import selectors as ws_selectors
+from apps.workspace import services as ws_services
+from apps.workspace.models import TravelLog
 
 
 class WorkspaceExecutionTests(TestCase):
@@ -310,9 +312,10 @@ class WorkspaceExecutionTests(TestCase):
         wo.save(update_fields=["checklist_required"])
 
         # Also for CORRECTIVE, evidence is required unless attached
-        from apps.workorders.models import WorkOrderEvidence
-        from apps.files.models import Attachment
         from django.contrib.contenttypes.models import ContentType
+
+        from apps.files.models import Attachment
+        from apps.workorders.models import WorkOrderEvidence
         ct = ContentType.objects.get_for_model(WorkOrder)
         att = Attachment.objects.create(
             organization=self.org,

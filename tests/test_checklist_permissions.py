@@ -83,9 +83,9 @@ def test_template_list_view_allows_technician_with_execute_permission():
          patch("apps.checklists.selectors.templates_for") as mock_templates, \
          patch("apps.checklists.selectors.filter_templates") as mock_filter, \
          patch("apps.checklists.views.render") as mock_render, \
-         patch("apps.checklists.views.Inspection") as mock_insp, \
-         patch("apps.checklists.views.Finding") as mock_finding:
-        
+         patch("apps.checklists.views.Inspection"), \
+         patch("apps.checklists.views.Finding"):
+
         mock_templates.return_value.count.return_value = 5
         mock_templates.return_value.filter.return_value.count.return_value = 3
         mock_filter.return_value = []
@@ -114,7 +114,7 @@ def test_template_detail_view_allows_technician_with_execute_permission():
          patch("apps.checklists.views._template") as mock_template, \
          patch("apps.checklists.selectors.items_for", return_value=[]), \
          patch("apps.checklists.views.render") as mock_render:
-        
+
         t = MagicMock()
         t.status = "ACTIVE"
         t.inspections.count.return_value = 2

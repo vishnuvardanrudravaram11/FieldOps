@@ -37,7 +37,7 @@ def test_job_execution_drawer_component(page: Page, base_url: str, login_as):
     login_as(page, "lead.technician@apexindustrial.com", "Password123!")
 
     # Check if technician has any jobs assigned (including completed/all)
-    res_jobs = page.goto(f"{base_url}/app/workspace/?status=all")
+    page.goto(f"{base_url}/app/workspace/?status=all")
     page.wait_for_load_state("networkidle")
     job_links = page.locator("a[href*='/app/workspace/jobs/']").all()
 

@@ -6,8 +6,8 @@ from apps.audit.models import AuditLog
 from apps.core.exceptions import InvalidTransition
 from apps.incidents import services as incident_services
 from apps.incidents.models import ServiceRequest
-from apps.portal.models import PortalAccount, PortalAssetGrant
 from apps.portal import services as portal_services
+from apps.portal.models import PortalAccount
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
 

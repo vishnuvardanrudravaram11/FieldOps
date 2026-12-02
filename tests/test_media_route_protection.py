@@ -1,8 +1,7 @@
-import os
 import pytest
-from django.conf import settings
 from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
+
 
 @pytest.mark.django_db
 def test_media_route_protection_sec05(client, org_a, org_b, owner_a, owner_b, tmp_path):

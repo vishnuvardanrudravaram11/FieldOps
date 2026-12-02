@@ -1,11 +1,10 @@
 """Tests for FON-M01 Site-Scoped Role Filtering and RBAC delegation."""
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.test import Client, TestCase
 
 from apps.core.exceptions import PermissionDenied, ValidationFailed
 from apps.rbac import services as rbac
-from apps.rbac.models import MembershipRole, Permission, Role
+from apps.rbac.models import Permission, Role
 from apps.sites import services as site_services
 from apps.tenancy import forms as tenancy_forms
 from apps.tenancy import services as tenancy
@@ -345,7 +344,6 @@ class RoleScopingTests(TestCase):
 
 class CalendarHolidayTests(TestCase):
     def setUp(self):
-        import datetime
         self.platform_admin = User.objects.create_user(
             email="root2@platform.test", password=PASSWORD, full_name="Root Admin", is_platform_admin=True
         )
@@ -369,6 +367,7 @@ class CalendarHolidayTests(TestCase):
 
     def test_calendar_holiday_add_duplicate_and_remove(self):
         import datetime
+
         from apps.core.exceptions import Conflict
 
         h_date = datetime.date(2026, 12, 25)

@@ -8,6 +8,7 @@ Validates technician stock return directly from the workspace:
 - Authoritative warehouse balance replenishment and audit recording
 """
 from decimal import Decimal
+
 import pytest
 
 from apps.audit.models import AuditLog

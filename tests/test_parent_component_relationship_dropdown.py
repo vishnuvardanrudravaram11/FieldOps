@@ -5,9 +5,10 @@ has an existing parent component relationship, and parent components cannot
 be registered under another parent asset component.
 """
 import pytest
+
 from apps.assets import hierarchy, services
 from apps.assets.forms import ComponentAddForm, ComponentEditForm, NewChildForm
-from apps.assets.models import Asset, AssetComponent
+from apps.assets.models import Asset
 
 pytestmark = pytest.mark.django_db
 
@@ -54,7 +55,7 @@ def test_component_add_form_locks_relationship_type_when_no_candidates(org_a, si
 def test_component_add_form_clean_rejects_assets_with_existing_relationships(org_a, site_a1, make_category, owner_a):
     """ComponentAddForm.clean must reject child assets that are already parents or already have parents."""
     cat = make_category(org_a, "Electrical")
-    root = services.create_asset(org_a, site=site_a1, category=cat, actor=owner_a, asset_tag="ROOT-01", name="Root")
+    services.create_asset(org_a, site=site_a1, category=cat, actor=owner_a, asset_tag="ROOT-01", name="Root")
     parent_comp = services.create_asset(org_a, site=site_a1, category=cat, actor=owner_a, asset_tag="P-COMP-01", name="Parent Comp")
     child_sub = services.create_asset(org_a, site=site_a1, category=cat, actor=owner_a, asset_tag="C-SUB-01", name="Child Sub")
 

@@ -1,12 +1,12 @@
 import uuid
+
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework import status
 
 from apps.incidents import services as incident_services
-from apps.incidents.models import ServiceRequest
-from apps.portal.models import PortalAccount
 from apps.portal import services as portal_services
+from apps.portal.models import PortalAccount
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
 
@@ -310,12 +310,12 @@ def test_pagination_and_status_filtering(as_user, org_a, asset_a, make_portal_cl
     user, membership, _ = make_portal_client(org_a, "client.filter@acme.test")
     api = as_user(user, org_a)
 
-    sr1 = portal_services.create_portal_service_request(membership, asset=asset_a, title="Request 1", description="First diagnostic check")
+    portal_services.create_portal_service_request(membership, asset=asset_a, title="Request 1", description="First diagnostic check")
     sr2 = portal_services.create_portal_service_request(
         membership, asset=asset_a, title="Request 2", description="Second diagnostic check",
         override_duplicate=True, override_reason="Distinct diagnostic task 2",
     )
-    sr3 = portal_services.create_portal_service_request(
+    portal_services.create_portal_service_request(
         membership, asset=asset_a, title="Request 3", description="Third diagnostic check",
         override_duplicate=True, override_reason="Distinct diagnostic task 3",
     )

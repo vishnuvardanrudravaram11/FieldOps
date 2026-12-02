@@ -2,8 +2,10 @@
 CSRF verification failed (403 Forbidden) error thrown on standard credential submission and redirection.
 """
 import re
+
 import pytest
 from django.test import Client
+
 from apps.accounts.models import User
 
 pytestmark = pytest.mark.django_db
@@ -14,7 +16,7 @@ def test_bug_005_login_with_csrf_enforcement_and_logged_out_redirect():
 
     and submitting credentials succeeds without 403 Forbidden CSRF failure.
     """
-    user = User.objects.create_user(email="storesorInventory@nexus.test", password="SecurePassword@123")
+    User.objects.create_user(email="storesorInventory@nexus.test", password="SecurePassword@123")
 
     client = Client(enforce_csrf_checks=True)
 
@@ -55,7 +57,7 @@ def test_bug_005_login_with_csrf_enforcement_and_logged_out_redirect():
 
 def test_bug_005_login_with_staging_origin_onrender():
     """Verify CSRF verification succeeds for all .onrender.com origins (e.g. fieldops-vpd-nb4u.onrender.com)."""
-    user = User.objects.create_user(email="staging.user@nexus.test", password="SecurePassword@123")
+    User.objects.create_user(email="staging.user@nexus.test", password="SecurePassword@123")
 
     client = Client(enforce_csrf_checks=True)
 

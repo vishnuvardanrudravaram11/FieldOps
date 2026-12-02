@@ -1,17 +1,18 @@
 import importlib
+
 import pytest
+
 from apps.contracts import services as contract_services
-from apps.contracts.models import ServiceProvider
-from apps.contracts.forms import ProviderForm
 from apps.contracts.api_views import ProviderWriteSerializer
+from apps.contracts.forms import ProviderForm
+from apps.contracts.models import ServiceProvider
 from apps.core.exceptions import ValidationFailed
-from django.core.exceptions import ValidationError
 
 
 @pytest.mark.django_db
 def test_create_provider_blocks_xss_script_payload(org_a, owner_a):
     xss_payload = '<script>alert(1)</script>"><img src=x onerror=alert(2)>'
-    
+
     # 1. Service layer blocks XSS
     with pytest.raises(ValidationFailed) as exc:
         contract_services.create_provider(org_a, name=xss_payload, actor=owner_a)
@@ -31,7 +32,7 @@ def test_create_provider_blocks_xss_script_payload(org_a, owner_a):
 @pytest.mark.django_db
 def test_create_provider_blocks_repetitive_fuzzing_buffer_overflow(org_a, owner_a):
     repetitive_payload = "1106142900BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
-    
+
     # 1. Service layer blocks repetitive characters
     with pytest.raises(ValidationFailed) as exc:
         contract_services.create_provider(org_a, name=repetitive_payload, actor=owner_a)
@@ -103,6 +104,7 @@ def test_cleanup_fuzzed_providers_migration(org_a):
 @pytest.mark.django_db
 def test_cleanup_fuzzed_providers_management_command(org_a):
     from io import StringIO
+
     from django.core.management import call_command
 
     bad_xss = ServiceProvider.objects.create(

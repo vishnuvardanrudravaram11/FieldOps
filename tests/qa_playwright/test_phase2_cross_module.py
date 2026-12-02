@@ -2,7 +2,6 @@
 Phase 2.4: Cross-Module Integration Workflow Audit (CM-01 to CM-05).
 Tests end-to-end multi-step flows connecting Incidents, Work Orders, Checklists, Inventory, and Dashboards.
 """
-import pytest
 from playwright.sync_api import Page
 
 

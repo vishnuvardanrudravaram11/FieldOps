@@ -6,7 +6,6 @@ def ensure_client_portal_permissions_and_grants(apps, schema_editor):
     Role = apps.get_model("rbac", "Role")
     RolePermission = apps.get_model("rbac", "RolePermission")
     Membership = apps.get_model("tenancy", "Membership")
-    MembershipRole = apps.get_model("rbac", "MembershipRole")
     Organization = apps.get_model("tenancy", "Organization")
     PortalAccount = apps.get_model("portal", "PortalAccount")
     PortalAssetGrant = apps.get_model("portal", "PortalAssetGrant")

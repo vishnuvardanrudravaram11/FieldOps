@@ -12,15 +12,15 @@ import io
 import json
 import uuid
 import zipfile
+
 import pytest
 from django.db import InternalError, connection, transaction
 from django.db.utils import IntegrityError
-from django.test import Client
 
-from apps.audit import evidence, exports, selectors, services as audit
+from apps.audit import exports, selectors
+from apps.audit import services as audit
 from apps.audit.models import AuditLog, ImmutableError
-from apps.core.exceptions import ValidationFailed, NotFound, PermissionDenied
-from apps.rbac import services as rbac
+from apps.core.exceptions import ValidationFailed
 from apps.tenancy.models import Membership
 
 pytestmark = pytest.mark.django_db
@@ -200,8 +200,9 @@ class TestAuditCrossModuleIntegration:
         assert "incident.status_changed" in actions
 
     def test_m06_m07_work_orders_lifecycle(self, org_a, site_a1, make_asset, tech_a, owner_a):
-        from apps.workorders import services as wo_services
         from django.utils import timezone
+
+        from apps.workorders import services as wo_services
         asset = make_asset(org_a, site_a1, "WO-AUDIT-ASSET")
         owner_m = Membership.objects.get(organization=org_a, user=owner_a)
         tech_m = Membership.objects.get(organization=org_a, user=tech_a)
@@ -448,7 +449,7 @@ class TestAuditRBACAndTenantIsolation:
         scoped_user = scoped_auditor_m.user
 
         # Create records on site_a1 and site_a2 directly with site_id
-        entry_a1 = audit.record("site1.event", actor=owner_a, organization=org_a, site_id=site_a1.pk, target_repr="Site 1 Event")
+        audit.record("site1.event", actor=owner_a, organization=org_a, site_id=site_a1.pk, target_repr="Site 1 Event")
         entry_a2 = audit.record("site2.event", actor=owner_a, organization=org_a, site_id=site_a2.pk, target_repr="Site 2 Event")
 
         c = as_user(scoped_user, org_a)

@@ -1,16 +1,14 @@
-import datetime
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, Client
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.assets.models import Asset, AssetCategory
-from apps.identification.models import AssetIdentifier
 from apps.identification import services as id_services
 from apps.incidents.models import ServiceRequest
-from apps.rbac.models import Permission, Role, RolePermission, MembershipRole
+from apps.rbac.models import MembershipRole, Permission, Role, RolePermission
 from apps.sites.models import Site
-from apps.tenancy.models import Organization, Membership
+from apps.tenancy.models import Membership, Organization
 
 
 class ScanToIncidentTests(TestCase):

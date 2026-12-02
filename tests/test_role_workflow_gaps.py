@@ -1,7 +1,8 @@
 import pytest
 from django.urls import reverse
-from apps.tenancy.models import Membership, Organization
+
 from apps.accounts.models import User
+from apps.tenancy.models import Membership
 
 pytestmark = pytest.mark.django_db
 
@@ -112,12 +113,12 @@ def test_admin_landing_redirects_prevent_dead_ends(client, platform_admin, owner
 def test_technician_landing_dashboard_redirect(client, tech_a):
     """ROLE_WORKFLOWS.md Section 1 & 4.5: /technician/dashboard/ lands on workspace."""
     client.force_login(tech_a)
-    
+
     # 1. Root-level /technician/dashboard/
     res1 = client.get("/technician/dashboard/")
     assert res1.status_code == 302
     assert res1.url == "/app/workspace/"
-    
+
     # 2. App-level /app/technician/dashboard/
     res2 = client.get("/app/technician/dashboard/")
     assert res2.status_code == 302
@@ -127,16 +128,16 @@ def test_technician_landing_dashboard_redirect(client, tech_a):
 def test_technician_sidebar_navigation_sections(rf, org_a, make_member):
     """ROLE_WORKFLOWS.md Section 4.5: Field Technician sidebar navigation."""
     from apps.ui.context_processors import shell
-    
+
     tech = make_member(org_a, "tech.sidebar@alpha.test", "technician")
     request = rf.get("/app/workspace/")
     request.user = tech.user
     request.organization = org_a
     request.membership = tech
-    
+
     ctx = shell(request)
     sections = ctx["shell_nav_sections"]
-    
+
     if "Field Execution" in sections:
         assert any("Assigned Jobs" in item["label"] or "Technician Workspace" in item["label"] for item in sections["Field Execution"])
         assert any("Work Orders" in item["label"] for item in sections["Field Execution"])
@@ -146,11 +147,11 @@ def test_technician_sidebar_navigation_sections(rf, org_a, make_member):
     else:
         assert "Workspace" in sections
         assert any(item["label"] == "Technician Workspace" for item in sections["Workspace"])
-    
+
         assert "Service" in sections
         assert any(item["label"] == "Work Orders" for item in sections["Service"])
         assert any(item["label"] == "Inspections" for item in sections["Service"])
-    
+
         assert "Assets" in sections
         assert any(item["label"] == "Asset Register" for item in sections["Assets"])
         assert any(item["label"] == "Scan QR" for item in sections["Assets"])
@@ -160,17 +161,17 @@ def test_dispatcher_supervisor_portal_landing_redirects(client, make_member, org
     """ROLE_WORKFLOWS.md Section 1: Landing URLs for Dispatcher, Supervisor, and Portal."""
     disp = make_member(org_a, "disp.land@alpha.test", "service_dispatcher")
     client.force_login(disp.user)
-    
+
     # 1. /dispatcher/dashboard/
     res_disp = client.get("/dispatcher/dashboard/")
     assert res_disp.status_code == 302
     assert res_disp.url == "/app/"
-    
+
     # 2. /supervisor/dashboard/
     res_sup = client.get("/supervisor/dashboard/")
     assert res_sup.status_code == 302
     assert res_sup.url == "/app/"
-    
+
     # 3. /portal/view/
     res_portal = client.get("/portal/view/")
     assert res_portal.status_code == 302
@@ -180,24 +181,24 @@ def test_dispatcher_supervisor_portal_landing_redirects(client, make_member, org
 def test_service_dispatcher_sidebar_navigation_sections(rf, org_a, make_member):
     """ROLE_WORKFLOWS.md Section 4.4 & 6: Dispatcher navigation includes Analytics Hub."""
     from apps.ui.context_processors import shell
-    
+
     disp = make_member(org_a, "disp.nav@alpha.test", "service_dispatcher")
     request = rf.get("/app/")
     request.user = disp.user
     request.organization = org_a
     request.membership = disp
-    
+
     ctx = shell(request)
     sections = ctx["shell_nav_sections"]
-    
+
     assert "Operations" in sections
     assert any(item["label"] == "Work Orders" for item in sections["Operations"])
     assert any(item["label"] == "Inspections" for item in sections["Operations"])
-    
+
     assert "Assets" in sections
     assert any(item["label"] == "Asset Register" for item in sections["Assets"])
     assert any(item["label"] == "Scan QR" for item in sections["Assets"])
-    
+
     assert "Analytics" in sections
     assert any(item["label"] == "Analytics Hub" for item in sections["Analytics"])
 
@@ -205,17 +206,17 @@ def test_service_dispatcher_sidebar_navigation_sections(rf, org_a, make_member):
 def test_module_14_dashboards_hub_and_api(client, as_user, org_a, site_a1, make_member):
     """M14 Operational Dashboards: UI Hub and REST API endpoints."""
     disp = make_member(org_a, "disp.m14@alpha.test", "service_dispatcher")
-    
+
     # UI Hub /app/dashboards/
     client.force_login(disp.user)
     session = client.session
     session["active_org_id"] = str(org_a.pk)
     session.save()
-    
+
     res_ui = client.get("/app/dashboards/")
     assert res_ui.status_code == 200
     assert "Operational Dashboards" in res_ui.content.decode() or "Analytics" in res_ui.content.decode()
-    
+
     # REST API /api/v1/dashboards/
     api_client = as_user(disp.user, org_a)
     res_api = api_client.get("/api/v1/dashboards/")
@@ -231,8 +232,8 @@ def test_module_14_dashboards_hub_and_api(client, as_user, org_a, site_a1, make_
 
 def test_all_submodules_reachable_from_ui_navigation(client, rf, org_a, site_a1, owner_a, make_member):
     """Previously URL-only pages (Providers, Snapshots, Technicians, Profile, Incident Dashboard, New Role) are wired into UI."""
-    from apps.ui.context_processors import shell
     from apps.tenancy.models import Membership
+    from apps.ui.context_processors import shell
 
     # 1. Owner sidebar & pages
     owner_m = Membership.objects.unscoped().get(organization=org_a, user=owner_a)

@@ -14,11 +14,11 @@ def add_columns_if_missing(apps, schema_editor):
                         SELECT 1 FROM information_schema.columns
                         WHERE table_name = 'maintenance_maintenanceplan' AND column_name = 'created_by_id'
                     ) THEN
-                        ALTER TABLE maintenance_maintenanceplan 
-                        ADD COLUMN created_by_id uuid NULL 
+                        ALTER TABLE maintenance_maintenanceplan
+                        ADD COLUMN created_by_id uuid NULL
                         REFERENCES accounts_user(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
 
-                        CREATE INDEX IF NOT EXISTS maintenance_maintenanceplan_created_by_id_idx 
+                        CREATE INDEX IF NOT EXISTS maintenance_maintenanceplan_created_by_id_idx
                         ON maintenance_maintenanceplan (created_by_id);
                     END IF;
 
@@ -26,11 +26,11 @@ def add_columns_if_missing(apps, schema_editor):
                         SELECT 1 FROM information_schema.columns
                         WHERE table_name = 'maintenance_maintenancecycle' AND column_name = 'generated_by_id'
                     ) THEN
-                        ALTER TABLE maintenance_maintenancecycle 
-                        ADD COLUMN generated_by_id uuid NULL 
+                        ALTER TABLE maintenance_maintenancecycle
+                        ADD COLUMN generated_by_id uuid NULL
                         REFERENCES accounts_user(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
 
-                        CREATE INDEX IF NOT EXISTS maintenance_maintenancecycle_generated_by_id_idx 
+                        CREATE INDEX IF NOT EXISTS maintenance_maintenancecycle_generated_by_id_idx
                         ON maintenance_maintenancecycle (generated_by_id);
                     END IF;
                 END $$;

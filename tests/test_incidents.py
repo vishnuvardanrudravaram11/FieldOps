@@ -609,7 +609,6 @@ def test_incident_list_matches_reference_columns_and_opens_detail_from_row(clien
 
 
 def test_prevent_duplicate_work_orders(org_a, pump, reporter, ops, make_member):
-    from apps.workorders.models import WorkOrder
 
     parent = services.create_request(
         org_a, asset=pump, reporter=reporter, actor=reporter.user,

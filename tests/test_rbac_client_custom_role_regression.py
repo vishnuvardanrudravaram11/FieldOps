@@ -7,6 +7,7 @@ Covers:
 - RBM-204: Client / Requester with custom role reads /organization/ (needs 'organization.view') -> HTTP 200
 """
 import uuid
+
 import pytest
 from rest_framework.test import APIClient
 

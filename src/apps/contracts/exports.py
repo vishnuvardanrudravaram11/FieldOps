@@ -17,11 +17,12 @@ import re
 from dataclasses import dataclass
 
 from django.contrib.contenttypes.models import ContentType
+from django.http import HttpResponse
 from django.utils import timezone
 
 from apps.files.models import Attachment
 
-from . import services
+from . import selectors, services
 from .models import CoverageAgreement
 
 FORMATS = {
@@ -134,11 +135,11 @@ def rows_for(qs, org) -> list[list[str]]:
     for ag in items:
         # Covered assets
         covered_links = list(ag.covered_assets.all())
-        asset_tags = "; ".join(l.asset.asset_tag for l in covered_links if l.asset)
-        asset_names = "; ".join(l.asset.name for l in covered_links if l.asset)
-        serials = "; ".join(l.asset.serial_number for l in covered_links if l.asset and l.asset.serial_number)
-        makers = "; ".join(sorted({l.asset.manufacturer for l in covered_links if l.asset and l.asset.manufacturer}))
-        models = "; ".join(sorted({l.asset.model for l in covered_links if l.asset and l.asset.model}))
+        asset_tags = "; ".join(link.asset.asset_tag for link in covered_links if link.asset)
+        asset_names = "; ".join(link.asset.name for link in covered_links if link.asset)
+        serials = "; ".join(link.asset.serial_number for link in covered_links if link.asset and link.asset.serial_number)
+        makers = "; ".join(sorted({link.asset.manufacturer for link in covered_links if link.asset and link.asset.manufacturer}))
+        models = "; ".join(sorted({link.asset.model for link in covered_links if link.asset and link.asset.model}))
 
         # Exclusions & Covered types
         exclusions = list(ag.exclusions.all())
@@ -268,7 +269,7 @@ def _build_bulk_xlsx(rows, meta) -> bytes:
     )
 
     ws.append(COLUMNS)
-    for col_idx, cell in enumerate(ws[1], start=1):
+    for _col_idx, cell in enumerate(ws[1], start=1):
         cell.font = header_font
         cell.fill = header_fill
         cell.alignment = header_align
@@ -684,8 +685,8 @@ def build_single_warranty_pdf(agreement, org, *, actor=None) -> bytes:
     if covered_links:
         asset_headers = ["Asset ID / Tag", "Asset Name", "Manufacturer", "Model", "Serial Number", "Status"]
         asset_table_data = [[Paragraph(h, table_hdr_style) for h in asset_headers]]
-        for l in covered_links:
-            a = l.asset
+        for link in covered_links:
+            a = link.asset
             if not a:
                 continue
             status_display = a.get_status_display() if hasattr(a, "get_status_display") else a.status
@@ -851,11 +852,6 @@ def clean_ref_filename(reference: str, ext: str = "pdf") -> str:
     clean = re.sub(r"[^A-Za-z0-9_-]", "_", reference).strip("_") or "warranty"
     today_str = timezone.now().strftime("%Y-%m-%d")
     return f"Warranty_{clean}_{today_str}.{ext}"
-
-
-from django.http import HttpResponse
-
-from . import selectors
 
 
 def export_agreements_csv(qs, org) -> HttpResponse:

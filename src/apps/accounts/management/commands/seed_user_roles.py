@@ -1,21 +1,11 @@
 from django.contrib.auth import get_user_model
-
 from django.core.management.base import BaseCommand
-
 from django.db import transaction
 
-
-
 from apps.portal.models import PortalAccount
-
 from apps.rbac.models import MembershipRole, Role
-
 from apps.rbac.services import seed_system_roles
-
 from apps.tenancy.models import Membership, Organization
-
-
-
 
 
 class Command(BaseCommand):
@@ -389,7 +379,6 @@ class Command(BaseCommand):
                     portal_acc.save(update_fields=["auto_grant_assets", "updated_at"])
 
                 from apps.assets.models import Asset
-
                 from apps.portal.models import PortalAssetGrant
 
                 for active_asset in Asset.objects.filter(organization=org).exclude(status__in=["RETIRED", "DISPOSED"]):

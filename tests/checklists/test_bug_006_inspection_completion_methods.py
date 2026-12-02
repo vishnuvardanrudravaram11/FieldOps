@@ -8,12 +8,10 @@ Verifies:
 5. API endpoint GET /api/v1/inspections/<id>/complete/ returns HTTP 200 with completion readiness status (not 405).
 """
 import pytest
-from django.test import Client
 from rest_framework.test import APIClient
 
 from apps.checklists import selectors
 from apps.checklists import services as cl
-from apps.checklists.models import Inspection
 from tests.phase3_support import make_template, wo_in_progress
 
 pytestmark = pytest.mark.django_db

@@ -8,6 +8,7 @@ Verifies that:
 5. Renewal alerts and inventory reorder alerts execute cleanly under Celery eager mode.
 """
 import datetime
+
 from django.conf import settings
 from django.test import TestCase
 from django.utils import timezone
