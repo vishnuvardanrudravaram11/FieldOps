@@ -3,19 +3,18 @@ Verifies transactional persistence, Celery worker processing, retries, failure t
 and outbox event generation on domain events.
 """
 from unittest.mock import MagicMock
+
 import pytest
 from django.db import transaction
 
 from apps.core.models import IntegrationEvent
 from apps.core.outbox import (
-    deliver_event,
     process_pending_events,
-    process_single_event,
     publish_integration_event,
     register_handler,
 )
 from apps.core.tasks import process_integration_events
-from tests.phase3_support import new_wo, step
+from tests.phase3_support import new_wo
 
 
 @pytest.fixture

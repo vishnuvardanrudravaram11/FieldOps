@@ -4,7 +4,6 @@ Validates that asset label sheet print view hides web application shell
 (sidebar, topbar, search, user dropdown, page header buttons) during print emulation,
 ensuring physical label stickers print cleanly without navigation artifacts.
 """
-import pytest
 from playwright.sync_api import Page, expect
 
 

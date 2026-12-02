@@ -30,8 +30,8 @@ def test_backward_compatible_aliases():
 
 def test_careers_completely_removed():
     """Verify careers URL cannot be resolved or reversed, and is not in navigation."""
-    from django.urls.exceptions import Resolver404, NoReverseMatch
     from django.template.loader import render_to_string
+    from django.urls.exceptions import NoReverseMatch, Resolver404
 
     with pytest.raises(Resolver404):
         resolve("/careers/")

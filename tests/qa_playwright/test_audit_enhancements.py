@@ -8,7 +8,6 @@ Validates:
 5. Change Comparison Matrix renders with highlighted changed rows.
 6. When timestamp is human-readable.
 """
-import pytest
 from playwright.sync_api import Page, expect
 
 

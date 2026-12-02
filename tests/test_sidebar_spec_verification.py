@@ -1,9 +1,10 @@
 import pytest
-from apps.ui.context_processors import _build_tenant_nav, shell
-from apps.tenancy.models import Membership
-from apps.rbac.models import Role, MembershipRole
 from django.test import RequestFactory
+
 from apps.accounts.models import User
+from apps.tenancy.models import Membership
+from apps.ui.context_processors import _build_tenant_nav, shell
+
 
 @pytest.mark.django_db
 def test_verify_all_roles_sidebar_menus(org_a, make_member, owner_a):

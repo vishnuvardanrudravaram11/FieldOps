@@ -1,48 +1,9 @@
-"""
-================================================================================
-Test Suite: FON-M08 Inspection & Checklist Engine
-Location: tests/checklists/test_m08_checklists.py
-================================================================================
+"""M08 Inspection & Checklist Engine (FON-M08).
 
-WHY THIS TEST FILE EXISTS:
---------------------------
-This test suite verifies the business logic, REST APIs, and multi-tenant security
-controls of FON-M08 (Inspection & Checklist Engine) as mandated by the HPE PRD
-(HPE-PRD-2026-FOPS02/VER-10-DRAFT, Sections 4, 5, 6, 7 & 10).
-
-WHAT THIS TEST FILE TESTS:
---------------------------
-1. Checklist Template Lifecycle & Versioning:
-   - Draft -> Active -> Inactive state machine transitions.
-   - Immutability of active/historical templates (frozen items; changes create new draft versions).
-2. Dynamic Checklist Question / Item Types:
-   - TEXT: Technician open notes and qualitative input.
-   - NUMERIC: Sensor/gauge readings with min/max threshold validation.
-   - BOOLEAN: Pass / Fail criteria.
-   - SELECTION: Multi-choice values and exception flags that automatically require findings.
-3. Inspection Execution Lifecycle:
-   - Execution against Assets and Work Orders (IN_PROGRESS -> COMPLETED).
-   - Validation that duplicate inspections cannot be started for the same work order.
-4. Exception Findings & Remediation:
-   - Automated & manual Finding creation for failed items or out-of-range readings.
-   - Finding resolution workflows and RBAC permission checks (Supervisors vs Technicians).
-5. Work Order Closure Blocker (Critical ERP Integration):
-   - Strict verification that Work Orders CANNOT transition to COMPLETED / CLOSED
-     if mandatory checklists are incomplete (returns 409 Conflict with 'checklist_incomplete').
-6. Evidence & File Uploads:
-   - Mandatory photo / evidence attachment validation for safety items.
-   - File type validation and scoped access permissions.
-7. Enterprise Multi-Tenant & RBAC Hardening:
-   - Strict tenant data isolation: Alpha tenant templates, inspections, and findings
-     are 100% invisible and inaccessible to Beta tenant (returns 404 / 403).
-   - Site scoping: Supervisors and Technicians can only access inspections within
-     their assigned site scope.
-   - Suspended / inactive membership rejection.
-================================================================================
+Verifies template lifecycle & versioning, dynamic question/item validation,
+inspection execution, findings/remediation, work order closure blockers,
+evidence uploads, and multi-tenant/site-scoped RBAC controls.
 """
-"""M08 Inspection & Checklist Engine: templates (draft / freeze / version), item validation, inspection execution,
-findings, evidence, completion rules, the M06 closure integration matrix, RBAC, tenant isolation, site scope and
-malicious direct API calls."""
 import threading
 
 import pytest

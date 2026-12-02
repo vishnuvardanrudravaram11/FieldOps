@@ -2,20 +2,15 @@ from __future__ import annotations
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
-from django.test import Client
-from rest_framework import status
 
 from apps.core.exceptions import Conflict
-from apps.incidents.models import ServiceRequest
 from apps.incidents.services import _notify_reporter, create_request
 from apps.notifications.models import Notification
 from apps.portal.models import PortalAccount, PortalClosureConfirmation
 from apps.portal.selectors import get_portal_dashboard_metrics
 from apps.portal.services import disable_portal_account, enable_portal_account
 from apps.rbac import services as rbac
-from apps.rbac.models import MembershipRole
-from apps.tenancy.models import Membership, Organization
+from apps.tenancy.models import Membership
 
 User = get_user_model()
 PASSWORD = "Password123!"

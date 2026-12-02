@@ -4,8 +4,7 @@ Missing back navigation buttons / breadcrumb navigation across dashboard and sub
 import pytest
 from django.test import Client, RequestFactory
 
-from apps.inventory import services as inv_services
-from apps.ui.context_processors import _build_breadcrumbs, shell
+from apps.ui.context_processors import _build_breadcrumbs
 from tests.phase3_support import wo_in_progress
 
 pytestmark = pytest.mark.django_db
@@ -104,7 +103,7 @@ def test_bug_006_rendered_html_includes_header_and_content_back_buttons(inv_):
     assert resp_detail.status_code == 200
     html_detail = resp_detail.content.decode("utf-8")
     assert 'data-action="go-back"' in html_detail
-    assert f'data-fallback="/app/work-orders/"' in html_detail
+    assert 'data-fallback="/app/work-orders/"' in html_detail
     assert "Work Orders" in html_detail
     assert "fx-topbar-back-btn" in html_detail
 

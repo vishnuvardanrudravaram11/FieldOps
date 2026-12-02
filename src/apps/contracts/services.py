@@ -13,6 +13,7 @@ overlap (a warranty and an AMC may overlap). No claims processing: M10 only answ
 from __future__ import annotations
 
 import datetime
+import re
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
@@ -33,9 +34,6 @@ KIND_ORDER = {Kind.WARRANTY: 0, Kind.AMC: 1, Kind.SERVICE_CONTRACT: 2}
 
 
 # --- validation helpers ----------------------------------------------------------------------------------------------
-
-
-import re
 
 _HTML_TAG_RE = re.compile(r"<[^>]*>|[<>]|javascript:|onerror=|onload=", re.IGNORECASE)
 _REPEATED_CHARS_RE = re.compile(r"(.)\1{4,}|\S{35,}")

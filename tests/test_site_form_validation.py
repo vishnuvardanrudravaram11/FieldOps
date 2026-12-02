@@ -1,4 +1,3 @@
-import pytest
 from apps.sites.forms import SiteForm
 
 

@@ -195,7 +195,6 @@ def test_audit_ui_filters_and_detail(client, owner_a, org_a):
 def test_service_request_workflow_ui_actions_and_permissions(
     client, org_a, site_a1, make_asset, make_member
 ):
-    from apps.incidents.models import ServiceRequest
     from apps.incidents import services as incident_services
     from apps.workorders.models import WorkOrder
 
@@ -295,8 +294,8 @@ def test_service_request_workflow_ui_actions_and_permissions(
 def test_client_portal_account_forbidden_from_internal_actions(
     client, org_a, site_a1, make_asset, make_member
 ):
-    from apps.portal.models import PortalAccount
     from apps.incidents import services as incident_services
+    from apps.portal.models import PortalAccount
 
     asset = make_asset(org_a, site_a1, "CHILLER-CLIENT-BLOCK")
     ops = make_member(org_a, "ops.cb@alpha.test", "operations_manager")
@@ -392,9 +391,10 @@ def test_admin_and_staff_actions_on_incidents_list_and_detail(
 def test_client_attachment_download_authorization(
     client, org_a, site_a1, make_asset, make_member
 ):
-    from apps.portal.models import PortalAccount
-    from apps.incidents import services as incident_services
     from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from apps.incidents import services as incident_services
+    from apps.portal.models import PortalAccount
 
     asset = make_asset(org_a, site_a1, "CHILLER-ATTACH-AUTH")
     client1_member = make_member(org_a, "client1.att@acme.test", "client_requester")
@@ -441,8 +441,8 @@ def test_client_attachment_download_authorization(
 
 
 def test_client_only_portal_account_provisioning(org_a, make_member):
-    from apps.portal import services as portal_services
     from apps.core.exceptions import ValidationFailed
+    from apps.portal import services as portal_services
 
     # Staff member with technician role cannot be provisioned as a PortalAccount
     tech_member = make_member(org_a, "tech.noportal@alpha.test", "technician")

@@ -2,17 +2,18 @@
 import uuid
 from datetime import date
 from unittest.mock import MagicMock, patch
+
 import pytest
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
-from apps.workspace.serializers import ShiftWriteSerializer
-from apps.contracts import services as contract_services
+from apps.assets.models import Asset
 from apps.checklists.api_views import InspectionViewSet
+from apps.contracts import services as contract_services
 from apps.core.exceptions import PermissionDenied
 from apps.tenancy.models import Organization
-from apps.assets.models import Asset
 from apps.workorders.models import WorkOrder
+from apps.workspace.serializers import ShiftWriteSerializer
 
 
 def test_def_001_shift_identical_start_end_time_validation():
@@ -58,16 +59,16 @@ def test_def_003_inspections_requirements_portal_client_denied():
     """DEF-003: Portal clients calling requirements endpoint receive 403 PermissionDenied, not 500 NameError."""
     rf = APIRequestFactory()
     django_req = rf.get("/api/v1/inspections/requirements/")
-    
+
     req = Request(django_req)
-    
+
     membership = MagicMock()
     membership.is_active = True
     membership.is_client_mock = True
     req.membership = membership
     req.organization = MagicMock()
     req.user = MagicMock()
-    
+
     view = InspectionViewSet()
     view.request = req
 
@@ -98,7 +99,7 @@ def test_avatar_initials_filter():
 
 def test_sidebar_fixed_layout_css():
     """Verify .fx-sidebar has position: fixed and .fx-main has margin-left offset for desktop."""
-    with open("src/static/css/app.css", "r", encoding="utf-8") as f:
+    with open("src/static/css/app.css", encoding="utf-8") as f:
         css = f.read()
 
     assert ".fx-sidebar {" in css
@@ -119,10 +120,12 @@ def test_asset_manager_role_template_includes_inspection_and_checklist_views():
 
 def test_asset_create_view_child_cannot_be_parent_handles_gracefully():
     """Verify AssetCreateView catches ValidationFailed when parent is already a child, redirecting instead of 500."""
+    from unittest.mock import MagicMock, patch
+
+    from django.test import RequestFactory
+
     from apps.assets.views import AssetCreateView
     from apps.core.exceptions import ValidationFailed
-    from django.test import RequestFactory
-    from unittest.mock import MagicMock, patch
 
     rf = RequestFactory()
     req = rf.get("/app/assets/new/?parent=0fb0e8a1-47fc-4eb2-9b66-71f9b434010a")
@@ -155,7 +158,7 @@ def test_reportsnapshot_cleanup_migration_exists():
 
 def test_e2e_def_007_app_js_safe_form_action():
     """Verify app.js does not invoke .indexOf on form.action directly to prevent TypeError with input[name='action']."""
-    with open("src/static/js/app.js", "r", encoding="utf-8") as f:
+    with open("src/static/js/app.js", encoding="utf-8") as f:
         js = f.read()
 
     assert 'form.action.indexOf("/accounts/logout/")' not in js
@@ -164,9 +167,11 @@ def test_e2e_def_007_app_js_safe_form_action():
 
 def test_e2e_def_011_remember_me_session_expiry():
     """Verify form_valid in LoginView sets session expiry to 0 when remember me is not checked."""
-    from apps.accounts.views import LoginView
-    from django.test import RequestFactory
     from unittest.mock import MagicMock, patch
+
+    from django.test import RequestFactory
+
+    from apps.accounts.views import LoginView
 
     rf = RequestFactory()
     req = rf.post("/accounts/login/", data={"username": "user@fieldops.local", "password": "secretpassword"})
@@ -186,10 +191,12 @@ def test_e2e_def_011_remember_me_session_expiry():
 
 def test_e2e_def_012_client_portal_account_blocked_from_staff_views():
     """Verify TenantPermissionMixin rejects client memberships trying to access staff pages."""
-    from apps.ui.mixins import TenantPermissionMixin
+    from unittest.mock import MagicMock
+
     from django.core.exceptions import PermissionDenied
     from django.test import RequestFactory
-    from unittest.mock import MagicMock
+
+    from apps.ui.mixins import TenantPermissionMixin
 
     rf = RequestFactory()
     req = rf.get("/app/audit/")
@@ -250,8 +257,9 @@ def test_tc_ast_012_asset_filter_invalid_status_raises_validation_failed():
 
 def test_tc_rbac_list_service_requ_client_permission():
     """TC_RBAC_LIST_SERVICE_REQU_CLIENT: HasOrgPermission allows client persona with incident.view_assigned."""
-    from apps.tenancy.api import HasOrgPermission
     from django.test import RequestFactory
+
+    from apps.tenancy.api import HasOrgPermission
 
     rf = RequestFactory()
     req = rf.get("/api/v1/service-requests/")

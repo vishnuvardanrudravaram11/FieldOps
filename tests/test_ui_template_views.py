@@ -1,7 +1,8 @@
 import uuid
+
 import pytest
 from django.template.loader import render_to_string
-from django.test import Client
+
 
 class MockWO:
     pk = uuid.uuid4()
@@ -14,7 +15,10 @@ class MockWO:
 class MockForm:
     fields = {}
     is_hidden = False
-    non_field_errors = lambda self: []
+
+    def non_field_errors(self):
+        return []
+
     def __iter__(self):
         return iter([])
 

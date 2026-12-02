@@ -7,12 +7,8 @@ from apps.ui.forms import BootstrapFormMixin, validate_alphabetical_name
 
 from .geo_data import (
     CITIES_BY_STATE,
-    CITY_PINCODES,
     CITY_TO_STATE,
     COUNTRIES,
-    COUNTRY_CODES,
-    COUNTRY_DEFAULT_TIMEZONES,
-    COUNTRY_PHONE_PREFIXES,
     INDIA_STATE_PIN_PREFIXES,
     STATES_BY_COUNTRY,
     TIMEZONES,
@@ -162,7 +158,7 @@ class SiteForm(BootstrapFormMixin, forms.Form):
         city_choices = [("", "Select City...")]
         if curr_state and curr_state in CITIES_BY_STATE:
             city_choices += [(c, c) for c in CITIES_BY_STATE[curr_state]]
-        
+
         curr_city = (data.get("city") or "").strip() if data else ""
         if curr_city and curr_city not in [c for c, _ in city_choices]:
             city_choices.append((curr_city, curr_city))

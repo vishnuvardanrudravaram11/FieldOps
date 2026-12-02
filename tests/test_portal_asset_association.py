@@ -1,14 +1,12 @@
-import uuid
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.audit.models import AuditLog
+from apps.portal import services as portal_services
 from apps.portal.forms import PortalServiceRequestForm
 from apps.portal.models import PortalAccount, PortalAssetGrant
-from apps.portal import services as portal_services
-from apps.portal import selectors as portal_selectors
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
 
@@ -212,7 +210,7 @@ def test_staff_grant_and_revoke_asset_with_audit(org_a, asset_1, make_portal_cli
     user, membership, account = make_portal_client(org_a, "client.auditgrant@acme.test")
 
     # Grant
-    grant = portal_services.grant_portal_asset(account, asset_1, actor=user)
+    portal_services.grant_portal_asset(account, asset_1, actor=user)
     assert PortalAssetGrant.objects.filter(portal_account=account, asset=asset_1).exists()
 
     audit_grant = AuditLog.objects.filter(organization=org_a, action="portal.asset_granted").first()

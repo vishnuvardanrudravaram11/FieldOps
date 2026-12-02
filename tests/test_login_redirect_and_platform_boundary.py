@@ -9,10 +9,13 @@ Ensures that:
 4. Tenant owners created via services.create_organization can log in immediately and access /app/.
 """
 import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
-from apps.tenancy import services as tenancy_services, selectors as tenancy_selectors
+
+from apps.tenancy import selectors as tenancy_selectors
+from apps.tenancy import services as tenancy_services
 
 pytestmark = pytest.mark.django_db
 User = get_user_model()
@@ -64,7 +67,7 @@ def test_tenant_owner_login_with_platform_next_redirects_to_app(owner_a):
 
 
 def test_platform_admin_login_with_platform_next_redirects_to_platform(monkeypatch):
-    from tests.test_login_integration import make_admin, PW
+    from tests.test_login_integration import PW, make_admin
 
     admin = make_admin(monkeypatch, email="platadmin@fieldops.test", password=PW)
     c = get_browser()
@@ -77,7 +80,7 @@ def test_platform_admin_login_with_platform_next_redirects_to_platform(monkeypat
 
 
 def test_platform_admin_login_without_next_redirects_to_platform(monkeypatch):
-    from tests.test_login_integration import make_admin, PW
+    from tests.test_login_integration import PW, make_admin
 
     admin = make_admin(monkeypatch, email="platadmin2@fieldops.test", password=PW)
     c = get_browser()

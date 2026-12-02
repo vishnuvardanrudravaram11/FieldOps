@@ -62,7 +62,7 @@ def test_incident_end_to_end_lifecycle_to_work_order(page: Page, base_url: str, 
     # Fill title and description
     page.fill("input[name='title']", incident_title)
     page.fill("textarea[name='description']", incident_desc)
-    
+
     if page.locator("select[name='kind']").is_visible():
         page.locator("select[name='kind']").select_option("INCIDENT")
     if page.locator("select[name='severity']").is_visible():

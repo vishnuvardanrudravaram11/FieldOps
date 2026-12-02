@@ -15,24 +15,21 @@ Defects covered:
 """
 import time
 import uuid
-from datetime import date, timedelta
-from decimal import Decimal
+from datetime import date
 
 import pytest
+from axes.models import AccessAttempt
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.assets.models import Asset, AssetCategory
 from apps.incidents import services as incident_services
-from apps.incidents.models import ServiceRequest
-from apps.maintenance.models import MaintenancePlan, MaintenanceSchedule
 from apps.portal.models import PortalAccount
 from apps.rbac.models import MembershipRole, Permission, Role, RolePermission
 from apps.rbac.services import seed_system_roles
 from apps.sites.models import Site
 from apps.tenancy.models import Membership, Organization
-from axes.models import AccessAttempt
 
 pytestmark = pytest.mark.django_db
 
@@ -155,7 +152,7 @@ def test_def_099_portal_account_resolution():
 # ==============================================================================
 def test_def_099_and_def_005_authentication():
     """Verify AUTH-018, AUTH-019, AUTH-031, and AUTH-050."""
-    from django.core.cache import caches, cache
+    from django.core.cache import cache, caches
     try:
         caches["login_throttle"].clear()
     except Exception:
@@ -165,7 +162,7 @@ def test_def_099_and_def_005_authentication():
     _FALLBACK_THROTTLE_CACHE.clear()
     AccessAttempt.objects.all().delete()
     email = f"auth-user-{uuid.uuid4().hex[:6]}@example.com"
-    user = User.objects.create_user(email=email, password="Password123!")
+    User.objects.create_user(email=email, password="Password123!")
     client = APIClient(REMOTE_ADDR=f"198.51.100.{uuid.uuid4().int % 200 + 10}")
 
     # AUTH-019: Uppercase email -> HTTP 200
@@ -204,7 +201,7 @@ def test_def_099_and_def_005_authentication():
 # ==============================================================================
 def test_def_020_logout_token_invalidation():
     """AUTH-071 & AUTH-072: Logout rejects invalid or missing refresh token with HTTP 400."""
-    from django.core.cache import caches, cache
+    from django.core.cache import cache, caches
     try:
         caches["login_throttle"].clear()
     except Exception:

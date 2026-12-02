@@ -12,9 +12,9 @@ def seed_default_snapshots(apps, schema_editor):
                 DECLARE
                     col RECORD;
                 BEGIN
-                    FOR col IN 
-                        SELECT column_name 
-                        FROM information_schema.columns 
+                    FOR col IN
+                        SELECT column_name
+                        FROM information_schema.columns
                         WHERE table_name = 'dashboards_reportsnapshot'
                           AND column_name NOT IN (
                               'id', 'created_at', 'updated_at', 'deleted_at', 'is_deleted',

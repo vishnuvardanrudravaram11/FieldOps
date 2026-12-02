@@ -1,10 +1,10 @@
 import pytest
 from django.test import Client
 from django.urls import reverse
-from apps.tenancy.models import Membership
-from apps.rbac.models import Role, MembershipRole
-from apps.accounts.models import User
+
 from apps.portal.models import PortalAccount
+from apps.tenancy.models import Membership
+
 
 @pytest.mark.django_db
 def test_all_dashboards_render_sidebar_for_roles(org_a, make_member, owner_a):
@@ -32,7 +32,7 @@ def test_all_dashboards_render_sidebar_for_roles(org_a, make_member, owner_a):
         ("operations_manager", False),
     ]
 
-    for role_key, is_owner in roles_to_test:
+    for role_key, _is_owner in roles_to_test:
         if role_key == "owner":
             member = Membership.objects.get(organization=org_a, user=owner_a)
         else:
@@ -41,7 +41,7 @@ def test_all_dashboards_render_sidebar_for_roles(org_a, make_member, owner_a):
         client.force_login(member.user)
 
         # Check each dashboard page
-        for view_name, label, path in dashboards:
+        for view_name, _label, _path in dashboards:
             url = reverse(view_name)
             resp = client.get(url)
 

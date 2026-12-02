@@ -1,7 +1,9 @@
 """Tests verifying Swagger docs and schema resilience under cache outages."""
 from unittest.mock import patch
+
 from django.test import Client, RequestFactory
-from drf_spectacular.views import SpectacularSwaggerView, SpectacularAPIView
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+
 from apps.core.throttling import SafeAnonRateThrottle, SafeUserRateThrottle
 
 

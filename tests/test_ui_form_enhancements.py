@@ -1,9 +1,15 @@
 import pytest
 from django.core.paginator import Paginator
 from django.template import Context, Template
-from apps.tenancy.forms import OrganizationForm, PlatformOrganizationCreateForm, TimezoneChoiceField, CountryChoiceField
-from apps.ui.templatetags.ui_tags import elided_page_range, qs_without_page
 from django.test import RequestFactory
+
+from apps.tenancy.forms import (
+    CountryChoiceField,
+    OrganizationForm,
+    PlatformOrganizationCreateForm,
+    TimezoneChoiceField,
+)
+from apps.ui.templatetags.ui_tags import elided_page_range
 
 
 @pytest.mark.django_db

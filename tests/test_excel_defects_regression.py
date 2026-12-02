@@ -1,22 +1,21 @@
 """Regression test suite for all functional testing defects DEF-001 through DEF-015
 and defect-blocked M04 / M14 workflows from the QA Functional Testing I-R report."""
-from datetime import date, timedelta
-from pathlib import Path
 import re
 import uuid
+from datetime import date, timedelta
+from pathlib import Path
 
+import pytest
 from django.conf import settings
 from django.db import IntegrityError
 from django.test import Client, override_settings
 from django.utils import timezone
-import pytest
 from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.assets.forms import AssetForm
 from apps.assets.models import Asset
-from apps.core.exceptions import Conflict
 from apps.inventory import services as inv
 from apps.inventory.models import Part
 from apps.maintenance import services as pm
@@ -28,7 +27,6 @@ from apps.tenancy.models import Membership, Organization
 from apps.workspace import services as ws_services
 from tests.phase3_support import wo_in_progress
 from tests.pm_support import make_plan
-
 
 # --- DEF-001 + M04 unblocked lifecycle -------------------------------------------------------------------------------
 
@@ -405,6 +403,7 @@ def test_def011_method_not_allowed_returns_405_before_permission_denied(p3, make
 @pytest.mark.django_db
 def test_def012_def013_def014_schema_contracts_and_binary_auth_errors(p3, make_member, as_user):
     from drf_spectacular.generators import SchemaGenerator
+
     from apps.contracts import services as contract_services
 
     schema = SchemaGenerator().get_schema(request=None, public=True)
@@ -545,8 +544,8 @@ def test_def015_issue_requires_reservation_before_issue(inv_, as_user):
 
 @pytest.mark.django_db
 def test_def_r001_r002_workspace_travel_and_labor_schema_and_runtime(p3, as_user):
-    from rest_framework.test import APIRequestFactory
     from drf_spectacular.views import SpectacularAPIView
+    from rest_framework.test import APIRequestFactory
 
     rf = APIRequestFactory()
     req = rf.get("/api/v1/schema/")

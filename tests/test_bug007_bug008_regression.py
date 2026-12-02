@@ -1,6 +1,6 @@
 import pytest
 from django.urls import reverse
-from django.utils import timezone
+
 from apps.dashboards.models import ReportSnapshot
 
 pytestmark = pytest.mark.django_db
@@ -20,7 +20,7 @@ def test_bug007_mtbf_card_and_modal_present(client, owner_a, org_a, site_a1):
 def test_bug008_snapshot_form_requires_dates(client, owner_a, org_a):
     """BUG-008: Snapshot creation enforces required period dates and order."""
     client.force_login(owner_a)
-    
+
     # 1. Missing dates should fail and redirect with error message
     resp_empty = client.post(reverse("dashboards:snapshot_list"), {
         "section": "OPERATIONS",
@@ -31,7 +31,7 @@ def test_bug008_snapshot_form_requires_dates(client, owner_a, org_a):
     assert resp_empty.status_code == 200
     messages = [m.message for m in resp_empty.context["messages"]]
     assert any("Period Start and Period End dates are required." in m for m in messages)
-    
+
     # 2. Start date after end date should fail
     resp_inverted = client.post(reverse("dashboards:snapshot_list"), {
         "section": "OPERATIONS",
@@ -42,7 +42,7 @@ def test_bug008_snapshot_form_requires_dates(client, owner_a, org_a):
     assert resp_inverted.status_code == 200
     messages_inv = [m.message for m in resp_inverted.context["messages"]]
     assert any("Period Start cannot be after Period End." in m for m in messages_inv)
-    
+
     # 3. Valid dates should succeed
     resp_valid = client.post(reverse("dashboards:snapshot_list"), {
         "section": "OPERATIONS",

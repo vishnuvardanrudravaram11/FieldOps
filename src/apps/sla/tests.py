@@ -803,7 +803,6 @@ class SlaFullWorkflowLifecycleTests(TestCase):
         self.assertTrue(AuditLog.objects.filter(action="sla.warning_issued", organization=self.org).exists())
 
         # Step 9: Work waiting? Put work ON_HOLD with reason -> SLA Timers Paused!
-        hold_time = simulated_warn_time + timedelta(minutes=5)
         wo_services.hold_work_order(
             wo,
             membership=self.tech_mem,
@@ -825,7 +824,6 @@ class SlaFullWorkflowLifecycleTests(TestCase):
 
         # Step 10: Resume Work (ON_HOLD -> IN_PROGRESS) -> Timers continue
         orig_reso_due = t_wo.resolution_due_at
-        resume_time = hold_time + timedelta(minutes=60)
         wo_services.resume_work_order(
             wo,
             membership=self.tech_mem,

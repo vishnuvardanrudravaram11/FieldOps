@@ -19,10 +19,10 @@ Empirically validates:
 """
 import pytest
 from django.contrib.auth import get_user_model
-from apps.rbac import catalog, services as rbac_services
+
+from apps.rbac import catalog
+from apps.rbac import services as rbac_services
 from apps.rbac.models import Role
-from apps.tenancy import services as tenancy_services
-from apps.tenancy.models import Membership
 
 pytestmark = [pytest.mark.django_db, pytest.mark.rbac]
 User = get_user_model()

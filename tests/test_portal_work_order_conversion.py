@@ -1,14 +1,14 @@
 from datetime import timedelta
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import status
 
-from apps.core.exceptions import Conflict, InvalidTransition
+from apps.core.exceptions import Conflict, DomainError, InvalidTransition
 from apps.incidents import services as incident_services
-from apps.incidents.models import ServiceRequest
-from apps.portal.models import PortalAccount, PortalAssetGrant
 from apps.portal import services as portal_services
+from apps.portal.models import PortalAccount
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
 from apps.workorders.models import WorkOrder
@@ -230,7 +230,7 @@ def test_internal_work_order_fields_never_exposed(
     portal_services.grant_portal_asset(account, asset_1)
 
     sr = _create_approved_request(membership, asset_1, service_manager_a.user)
-    wo = incident_services.create_work_order_for_request(
+    incident_services.create_work_order_for_request(
         sr,
         actor=planner_a.user,
         membership=planner_a,
@@ -280,7 +280,7 @@ def test_cross_tenant_conversion_blocked(org_a, org_b, asset_1, service_manager_
     sr = _create_approved_request(membership, asset_1, service_manager_a.user)
 
     # Service manager from Org B cannot convert request from Org A
-    with pytest.raises(Exception):
+    with pytest.raises(DomainError):
         incident_services.create_work_order_for_request(
             sr,
             actor=service_manager_b.user,

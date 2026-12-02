@@ -57,6 +57,7 @@ ignore = ["DJ001", "B904", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/migrations/*.py" = ["E501", "I001", "UP"]
+"src/config/settings/*.py" = ["F403", "F405"]
 "tests/**" = ["E501"]
 
 [tool.coverage.run]

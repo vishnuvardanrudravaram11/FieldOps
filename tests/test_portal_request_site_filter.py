@@ -1,9 +1,9 @@
 import pytest
 from django.contrib.auth import get_user_model
-from apps.assets.models import Asset
+
+from apps.portal import services as portal_services
 from apps.portal.forms import PortalServiceRequestForm
 from apps.portal.models import PortalAccount
-from apps.portal import services as portal_services
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
 
@@ -186,8 +186,8 @@ def test_portal_form_includes_newly_added_site_without_assets(org_a, site_a1, ma
 
 
 def test_portal_form_new_organization_scenario_populates_all_active_sites(make_portal_client):
-    from apps.tenancy.models import Organization
     from apps.sites.models import Site
+    from apps.tenancy.models import Organization
     new_org = Organization.objects.create(name="Fresh Client Org", slug="fresh-client-org")
     rbac.seed_system_roles(new_org)
     site_1 = Site.objects.create(organization=new_org, code="FRESH-01", name="Fresh Site 1", status=Site.Status.ACTIVE)

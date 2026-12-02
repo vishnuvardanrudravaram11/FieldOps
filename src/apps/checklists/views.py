@@ -1,9 +1,7 @@
-from __future__ import annotations
-
-from apps.core.apiutils import htmx_success
 """M08 HTML views: template management (checklist.view / checklist.manage) and read-only inspection results with
 finding resolution. Technician execution lives in the M07 workspace and calls the same services. Chain: login ->
 membership -> permission gate -> organization (+ site) scoped lookup (404) -> permission for the object -> service."""
+from __future__ import annotations
 
 import logging
 
@@ -12,6 +10,7 @@ from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
 from django.views import View
 
+from apps.core.apiutils import htmx_success
 from apps.core.exceptions import DomainError
 from apps.rbac import services as rbac
 from apps.sites import selectors as site_selectors

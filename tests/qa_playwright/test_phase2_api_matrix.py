@@ -5,7 +5,6 @@ Tests every registered DRF API endpoint under authenticated tenant session to di
 import pytest
 from playwright.sync_api import Page
 
-
 ENDPOINTS = [
     "/api/v1/organization/",
     "/api/v1/members/",

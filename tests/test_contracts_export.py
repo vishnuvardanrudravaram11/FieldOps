@@ -1,14 +1,13 @@
 import csv
 import datetime
 import io
+
 import openpyxl
 import pytest
 from django.contrib.auth import get_user_model
-from rest_framework.test import APIClient
 
 from apps.audit.models import AuditLog
-from apps.contracts import exports, services as contract_services
-from apps.contracts.models import CoverageAgreement
+from apps.contracts import services as contract_services
 
 User = get_user_model()
 pytestmark = pytest.mark.django_db

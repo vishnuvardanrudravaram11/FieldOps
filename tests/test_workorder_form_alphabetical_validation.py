@@ -1,25 +1,22 @@
 import pytest
-from apps.workorders.forms import (
-    LaborForm,
-    WorkUpdateForm,
-    CompleteForm,
-    ClosureCommentForm,
-    ReasonForm,
-    ReassignForm,
-    ReviewForm,
-    MaterialForm,
-    EvidenceForm,
-)
-from apps.workorders.serializers import (
-    LaborInputSerializer,
-    WorkOrderCompleteSerializer,
-    ClosureCommentSerializer,
-    WorkOrderReasonSerializer,
-    WorkNoteSerializer,
-)
-from apps.ui.forms import validate_alphabetical_description
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+
+from apps.ui.forms import validate_alphabetical_description
+from apps.workorders.forms import (
+    ClosureCommentForm,
+    CompleteForm,
+    LaborForm,
+    MaterialForm,
+    ReasonForm,
+    ReviewForm,
+    WorkUpdateForm,
+)
+from apps.workorders.serializers import (
+    ClosureCommentSerializer,
+    LaborInputSerializer,
+    WorkOrderCompleteSerializer,
+)
 
 
 def test_validate_alphabetical_description_helper():
@@ -248,8 +245,9 @@ def test_portal_service_request_form_title_alphabetical_validation():
 
 
 def test_incident_serializer_title_alphabetical_validation():
-    from apps.incidents.api_views import ServiceRequestWriteSerializer
     import uuid
+
+    from apps.incidents.api_views import ServiceRequestWriteSerializer
 
     ser_bad = ServiceRequestWriteSerializer(data={
         "asset": str(uuid.uuid4()),

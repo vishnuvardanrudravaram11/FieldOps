@@ -131,7 +131,7 @@ def _zip(rows, meta, note, org) -> bytes:
         w.writerow([_safe(c) for c in r])
     csv_bytes = ("﻿" + buf_csv.getvalue()).encode("utf-8")
 
-    json_records = [dict(zip(COLUMNS, r)) for r in rows]
+    json_records = [dict(zip(COLUMNS, r, strict=False)) for r in rows]
     json_bytes = json.dumps(json_records, indent=2, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
 
     meta_doc = {
@@ -167,7 +167,7 @@ To verify that these audit logs have not been tampered with:
 - Linux / macOS (Terminal):
     sha256sum audit_trail.csv audit_trail.json
 Compare the resulting hashes against the values recorded in manifest.json.
-""".encode("utf-8")
+""".encode()
 
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:

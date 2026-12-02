@@ -9,9 +9,8 @@ from rest_framework.response import Response
 from apps.core.api import StandardPagination
 from apps.core.apiutils import ID_PARAM, paginate, query_param, require_permission
 from apps.core.exceptions import NotFound
-from apps.tenancy.api import TenantAPIMixin
-
 from apps.rbac import services as rbac
+from apps.tenancy.api import TenantAPIMixin
 
 from . import selectors, services
 from .models import MAX_ESCALATION_ORDER, CalendarHoliday, OperatingCalendar, Shift, Site, SiteContact, Zone

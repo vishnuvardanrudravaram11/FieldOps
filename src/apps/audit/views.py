@@ -125,7 +125,7 @@ class EvidencePackageView(TenantPermissionMixin, View):
 
         try:
             pkg = evidence.build(request.membership, request.organization, target_pk, actor=request.user, request=request)
-        except NotFound as exc:
+        except NotFound:
             messages.error(request, f"Work order '{target_pk}' was not found. Please verify the Work Order Number or UUID.")
             return redirect("audit:list")
         except PermissionDenied:

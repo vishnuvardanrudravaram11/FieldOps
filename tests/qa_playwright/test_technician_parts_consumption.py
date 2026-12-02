@@ -7,10 +7,10 @@ Tests:
 4. Terminal State: Consuming remaining balance transitions status to CONSUMED and shows completion state.
 5. Security / RBAC: Unauthorized user cannot execute parts consumption.
 """
-import os
-import sys
 import subprocess
+import sys
 from pathlib import Path
+
 import pytest
 from playwright.sync_api import Page, expect
 

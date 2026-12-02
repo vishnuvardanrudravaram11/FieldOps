@@ -15,10 +15,9 @@ Tests:
   TC-06: Security — unauthenticated user is redirected to login when accessing /complete/.
   TC-07: Console error audit — no severe JS errors on the completion page.
 """
-import os
-import sys
-import subprocess
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,7 +33,7 @@ def completion_wo():
     script_path = Path(__file__).resolve().parent.parent.parent / "scripts" / "reset_qa_completion.py"
     res = subprocess.run([sys.executable, str(script_path)], capture_output=True, text=True)
     # Extract last JSON line from stdout (stderr may contain Django AXES logs)
-    stdout_lines = [l.strip() for l in res.stdout.strip().splitlines() if l.strip()]
+    stdout_lines = [line.strip() for line in res.stdout.strip().splitlines() if line.strip()]
     json_line = None
     for line in reversed(stdout_lines):
         if line.startswith("{"):
@@ -377,6 +376,6 @@ def test_tc07_no_console_errors(page: Page, base_url: str, login_as, completion_
     ]
 
     assert len(severe_errors) == 0, (
-        f"Unhandled JS console errors on completion screen:\n" +
+        "Unhandled JS console errors on completion screen:\n" +
         "\n".join(severe_errors)
     )

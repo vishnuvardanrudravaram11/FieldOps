@@ -12,6 +12,10 @@ from apps.dashboards import metrics
 from apps.rbac import services as rbac
 from apps.tenancy.api import MEMBER_ONLY, TenantAPIMixin
 
+from . import services
+from .models import ReportSnapshot
+from .serializers import GenerateSnapshotSerializer, ReportSnapshotSerializer
+
 
 class DashboardCatalogAPIView(TenantAPIMixin, APIView):
     """Authoritative catalog of operational KPI definitions, formulas, and data sources."""
@@ -149,11 +153,6 @@ class DashboardSectionAPIView(TenantAPIMixin, APIView):
             "data": data,
         }
         return Response(response_payload, status=status.HTTP_200_OK)
-
-
-from . import services
-from .models import ReportSnapshot
-from .serializers import GenerateSnapshotSerializer, ReportSnapshotSerializer
 
 
 class SnapshotListAPIView(TenantAPIMixin, APIView):

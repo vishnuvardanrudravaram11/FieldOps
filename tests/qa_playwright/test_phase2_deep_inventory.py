@@ -2,8 +2,7 @@
 Phase 2: Deep Inventory, Warehouses, and Stock Management Playwright Tests.
 Tests UI views, part creation, warehouse provisioning, and inventory ledger visibility.
 """
-import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page
 
 
 def test_inventory_parts_catalog_and_creation(page: Page, base_url: str, login_as):

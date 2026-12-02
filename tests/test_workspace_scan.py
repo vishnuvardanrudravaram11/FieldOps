@@ -1,6 +1,7 @@
-from decimal import Decimal
 from datetime import timedelta
-from django.test import TestCase, Client
+from decimal import Decimal
+
+from django.test import Client, TestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -12,9 +13,8 @@ from apps.rbac import services as rbac
 from apps.sites.models import Site
 from apps.tenancy import services as tenancy
 from apps.tenancy.models import Membership
-from apps.workorders.models import WorkOrder
 from apps.workorders import services as wo_services
-from apps.workspace import services as ws_services
+from apps.workorders.models import WorkOrder
 
 
 class WorkspaceScanAndAssetVerificationTests(TestCase):

@@ -1,6 +1,6 @@
-import pytest
 import re
-from django.test import Client
+
+import pytest
 from django.urls import reverse
 
 pytestmark = pytest.mark.django_db
@@ -53,7 +53,7 @@ def test_phase2_assets_mobile_responsiveness(client, owner_a, org_a, site_a1, ma
 def test_phase3_workorders_and_incidents_mobile_responsiveness(client, owner_a, org_a, site_a1, make_asset):
     """Phase 3: Test mobile viewport, responsive tables, and drawer components in Work Orders & Incidents."""
     client.force_login(owner_a)
-    asset = make_asset(org_a, site_a1, "WO-RESP-PUMP")
+    make_asset(org_a, site_a1, "WO-RESP-PUMP")
 
     # Incidents List
     r_inc = client.get(reverse("incidents:list"))

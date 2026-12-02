@@ -3,22 +3,21 @@ Covers TC-SR-001 through TC-SR-006, TC-WO-001 through TC-WO-008, TC-INSP-001 thr
 """
 from datetime import timedelta
 from decimal import Decimal
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from apps.assets.models import Asset, AssetStatusHistory
 from apps.checklists import services as checklist_services
-from apps.checklists.models import ChecklistItem, ChecklistTemplate, Finding, Inspection, InspectionResponse
+from apps.checklists.models import Finding, InspectionResponse
 from apps.core.exceptions import Conflict, InvalidTransition, PermissionDenied, ValidationFailed
 from apps.incidents import services as incident_services
 from apps.incidents import workflow as incident_wf
 from apps.incidents.models import ServiceRequest
-from apps.tenancy.models import Membership
 from apps.workorders import services as wo_services
 from apps.workorders import workflow as wo_wf
-from apps.workorders.models import WorkOrder, WorkOrderAssignment, WorkOrderLabor
-
+from apps.workorders.models import WorkOrder, WorkOrderLabor
 
 # =========================================================================
 # 3.5 Module: Service Request / Incident (SR)
@@ -230,8 +229,9 @@ def test_tc_wo_001_complete_valid_work_order_state_progression(p3):
     )
     assert wo.status == wo_wf.IN_PROGRESS
 
-    from apps.workorders.checklist_adapter import record_external_validation
     from tests.test_workorders import attach_test_evidence
+
+    from apps.workorders.checklist_adapter import record_external_validation
     wo.checklist_instance_ref = f"test-m08:{wo.pk}"
     record_external_validation(wo, status="COMPLETED", validation_state="VALID", completed_at=timezone.now())
     wo.save()
@@ -631,7 +631,7 @@ def test_tc_insp_002_fail_validation_when_required_response_omitted(p3):
         work_type="INSPECTION",
     )
     item1 = checklist_services.add_item(tpl, actor=p3["sup"].user, prompt="Check coolant level", item_type="BOOLEAN")
-    item2 = checklist_services.add_item(tpl, actor=p3["sup"].user, prompt="Check oil temperature", item_type="NUMERIC", min_value="0", max_value="120")
+    checklist_services.add_item(tpl, actor=p3["sup"].user, prompt="Check oil temperature", item_type="NUMERIC", min_value="0", max_value="120")
     checklist_services.activate_template(tpl, actor=p3["sup"].user)
 
     insp = checklist_services.start_inspection(
@@ -710,7 +710,7 @@ def test_tc_insp_004_convert_finding_to_corrective_work_order(p3):
         name="Finding Conversion Template",
         work_type="INSPECTION",
     )
-    item = checklist_services.add_item(tpl, actor=p3["sup"].user, prompt="Check bearing play", item_type="BOOLEAN")
+    checklist_services.add_item(tpl, actor=p3["sup"].user, prompt="Check bearing play", item_type="BOOLEAN")
     checklist_services.activate_template(tpl, actor=p3["sup"].user)
 
     insp = checklist_services.start_inspection(

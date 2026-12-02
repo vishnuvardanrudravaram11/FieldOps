@@ -4,9 +4,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.checklists import services as cl
-from apps.checklists.models import ACTIVE, ChecklistItem, ChecklistTemplate, Inspection
-from apps.core.exceptions import Conflict, PermissionDenied
+from apps.checklists.models import Inspection
+from apps.core.exceptions import Conflict
 from apps.workorders import services as wos
 from apps.workorders.models import WorkOrder
 from tests.phase3_support import make_template, wo_in_progress

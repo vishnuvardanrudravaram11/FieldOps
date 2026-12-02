@@ -1,6 +1,7 @@
 import json
+
 import pytest
-from django.test import Client
+
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 
@@ -79,7 +80,7 @@ def test_cross_tab_auth_sync_code_and_markup_present(client, owner_a):
     from django.contrib.staticfiles import finders
     app_js_path = finders.find("js/app.js")
     assert app_js_path is not None
-    with open(app_js_path, "r", encoding="utf-8") as f:
+    with open(app_js_path, encoding="utf-8") as f:
         js_code = f.read()
 
     assert "nexus_auth_sync" in js_code, "BroadcastChannel name missing"
@@ -124,7 +125,7 @@ def test_app_js_includes_bfcache_and_history_replace():
     from django.contrib.staticfiles import finders
     app_js_path = finders.find("js/app.js")
     assert app_js_path is not None
-    with open(app_js_path, "r", encoding="utf-8") as f:
+    with open(app_js_path, encoding="utf-8") as f:
         js_code = f.read()
 
     assert "window.location.replace" in js_code, "app.js must use location.replace for clean logout history"

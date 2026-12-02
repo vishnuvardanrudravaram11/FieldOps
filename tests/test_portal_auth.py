@@ -1,11 +1,9 @@
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from rest_framework import status
 
 from apps.audit.models import AuditLog
 from apps.portal.models import PortalAccount
-from apps.portal import services as portal_services
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership, Organization
 

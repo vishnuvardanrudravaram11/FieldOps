@@ -29,7 +29,7 @@ def test_work_order_tabs_switching(page: Page, base_url: str, login_as):
     login_as(page, "planner@apexindustrial.com", "Password123!")
 
     # Find an existing work order in the system
-    res = page.goto(f"{base_url}/app/work-orders/")
+    page.goto(f"{base_url}/app/work-orders/")
     page.wait_for_load_state("networkidle")
     wo_links = page.locator("a[href*='/app/work-orders/']").all()
 

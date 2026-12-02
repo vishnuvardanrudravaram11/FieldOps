@@ -5,14 +5,14 @@ Resolves the 545 blocked test cases by:
 2. Seeding complete baseline fixtures (roles, users, sites, assets, checklists, SLA profiles, work orders).
 3. Outputting freshly generated JWT access & refresh tokens for automated test harnesses.
 """
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
-from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.contracts.models import ServiceProvider, CoverageAgreement
+from apps.contracts.models import CoverageAgreement, ServiceProvider
+from apps.rbac.models import MembershipRole, Role
 from apps.sites.models import Site
-from apps.rbac.models import Role, MembershipRole
 
 
 class Command(BaseCommand):
@@ -115,12 +115,13 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("=== QA Retest Environment Successfully Prepared ==="))
 
     def _seed_auxiliary_records(self):
-        from apps.tenancy.models import Organization, Membership
-        from apps.portal.models import PortalAccount
-        from apps.maintenance.models import MaintenancePlan, MaintenanceSchedule
-        from apps.assets.models import Asset, AssetComponent
-        from apps.contracts.models import ServiceProvider, CoverageAgreement, CoveredAsset
         from datetime import date, timedelta
+
+        from apps.assets.models import Asset, AssetComponent
+        from apps.contracts.models import CoveredAsset
+        from apps.maintenance.models import MaintenancePlan, MaintenanceSchedule
+        from apps.portal.models import PortalAccount
+        from apps.tenancy.models import Membership, Organization
 
         org = Organization.objects.filter(name="Demo Organization").first() or Organization.objects.first()
         if not org:

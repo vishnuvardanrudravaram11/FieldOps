@@ -1,4 +1,5 @@
 import uuid
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -7,11 +8,10 @@ from rest_framework import status
 from apps.audit.models import AuditLog
 from apps.incidents import services as incident_services
 from apps.incidents.models import ServiceRequest
-from apps.portal.models import PortalAccount, PortalClosureConfirmation
 from apps.portal import services as portal_services
+from apps.portal.models import PortalAccount, PortalClosureConfirmation
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
-from apps.workorders import services as wo_services
 from apps.workorders.models import ClosureApproval, WorkOrder
 
 pytestmark = pytest.mark.django_db

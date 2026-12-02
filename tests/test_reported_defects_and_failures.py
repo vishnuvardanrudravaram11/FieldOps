@@ -1,22 +1,18 @@
 """Comprehensive regression suite for all defects and test cases reported by QA."""
-import datetime
 import uuid
+
 import pytest
-from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.assets.models import Asset, AssetCategory
-from apps.checklists.models import ChecklistTemplate
-from apps.core.models import WebhookEndpoint
-from apps.incidents import services as incident_services
 from apps.inventory.forms import PartForm
-from apps.rbac.models import MembershipRole, Permission, Role, RolePermission
+from apps.rbac.models import MembershipRole, Role
 from apps.rbac.services import seed_system_roles
-from apps.sites.models import Shift, Site
+from apps.sites.models import Site
 from apps.tenancy.models import Membership, Organization
-from apps.workorders.models import TechnicianProfile, WorkOrder
 from apps.workorders import services as wo_services
+from apps.workorders.models import WorkOrder
 
 pytestmark = pytest.mark.django_db
 

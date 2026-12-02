@@ -3,12 +3,13 @@ Verifies that inspections can be initiated directly from the Asset Detail UI,
 enforcing RBAC permissions, lifecycle rules, template selection, and execution redirect.
 """
 import uuid
-from django.urls import reverse
+
 import pytest
+from django.urls import reverse
 
 from apps.assets.models import Asset
-from apps.checklists.models import ChecklistTemplate, Inspection
 from apps.checklists import services as checklist_services
+from apps.checklists.models import ChecklistTemplate, Inspection
 
 
 @pytest.fixture
@@ -91,7 +92,7 @@ def test_asset_start_inspection_terminal_blocked(p3, client, active_template):
 
 def test_asset_detail_inspections_tab(p3, client, active_template):
     """Asset detail tab=inspections lists previous standalone and linked inspections."""
-    insp = checklist_services.start_inspection(
+    checklist_services.start_inspection(
         p3["org"],
         template=active_template,
         membership=p3["tech"],

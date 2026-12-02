@@ -2,8 +2,6 @@
 import uuid
 from unittest.mock import MagicMock, patch
 
-import pytest
-from django.core.exceptions import ValidationError
 from django.test import RequestFactory
 
 from apps.assets.forms import (
@@ -15,7 +13,6 @@ from apps.assets.forms import (
     RelationshipFields,
 )
 from apps.assets.views import AssetStatusView, DocumentRemoveView
-from apps.core.exceptions import ValidationFailed
 
 
 def test_meter_form_name_and_unit_reject_numbers():
@@ -88,10 +85,10 @@ def test_asset_status_view_start_maintenance_rejects_numbers():
     with patch("apps.assets.views._asset") as mock_asset, \
          patch("apps.assets.views.messages") as mock_messages, \
          patch("apps.assets.services.change_status") as mock_change_status:
-        
+
         mock_asset.return_value = MagicMock(pk=asset_id)
         resp = view.post(request, pk=asset_id, action="start_maintenance")
-        
+
         assert resp.status_code == 302
         mock_messages.error.assert_called_once_with(
             request, "Reason must contain only alphabetical characters and cannot contain numbers."
@@ -113,10 +110,10 @@ def test_asset_status_view_start_maintenance_accepts_valid_reason():
     with patch("apps.assets.views._asset") as mock_asset, \
          patch("apps.assets.views.messages") as mock_messages, \
          patch("apps.assets.services.change_status") as mock_change_status:
-        
+
         mock_asset.return_value = MagicMock(pk=asset_id)
         resp = view.post(request, pk=asset_id, action="start_maintenance")
-        
+
         assert resp.status_code == 302
         mock_messages.success.assert_called_once_with(request, "Status updated.")
         mock_change_status.assert_called_once()
@@ -139,7 +136,7 @@ def test_document_remove_view_rejects_numbers_in_reason():
          patch("apps.assets.views.need"), \
          patch("apps.assets.views.messages") as mock_messages, \
          patch("apps.assets.services.remove_document") as mock_remove_doc:
-        
+
         mock_doc = MagicMock()
         mock_doc.asset = MagicMock(pk=asset_id)
         mock_get_doc.return_value = mock_doc
