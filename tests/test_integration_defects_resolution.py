@@ -76,7 +76,7 @@ def test_def_int_001_webhook_delivered_exactly_once(test_setup):
     org = test_setup["org"]
     ep = WebhookEndpoint.objects.create(
         organization=org,
-        target_url="http://localhost:9999/webhook/",
+        target_url="https://hooks.example.invalid/webhook/",
         event_pattern="*",
         is_active=True,
     )
@@ -89,7 +89,7 @@ def test_def_int_001_webhook_delivered_exactly_once(test_setup):
         payload={"message": "hello"},
     )
 
-    with patch("urllib.request.urlopen") as mock_urlopen:
+    with patch("apps.core.outbox._send_webhook_request") as mock_urlopen:
         mock_urlopen.return_value.__enter__.return_value.status = 200
         deliver_event(event)
 
@@ -104,7 +104,7 @@ def test_def_int_002_outbox_retry_limit_honoured(test_setup):
     org = test_setup["org"]
     WebhookEndpoint.objects.create(
         organization=org,
-        target_url="http://localhost:9999/webhook/failing/",
+        target_url="https://hooks.example.invalid/webhook/failing/",
         event_pattern="*",
         is_active=True,
     )
@@ -118,7 +118,7 @@ def test_def_int_002_outbox_retry_limit_honoured(test_setup):
     event.max_retries = 2
     event.save(update_fields=["max_retries"])
 
-    with patch("urllib.request.urlopen", side_effect=RuntimeError("500 Internal Server Error")):
+    with patch("apps.core.outbox._send_webhook_request", side_effect=RuntimeError("500 Internal Server Error")):
         # Run poller multiple times (e.g. 6 times)
         for _ in range(6):
             process_pending_events(batch_size=10)
@@ -127,7 +127,7 @@ def test_def_int_002_outbox_retry_limit_honoured(test_setup):
     assert event.status == IntegrationEvent.Status.FAILED
     assert event.retry_count == 2
     # Ensure further process_pending_events does not re-process FAILED event
-    with patch("urllib.request.urlopen") as mock_call:
+    with patch("apps.core.outbox._send_webhook_request") as mock_call:
         count = process_pending_events(batch_size=10)
         assert count == 0
         assert mock_call.call_count == 0

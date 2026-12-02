@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from psycopg import sql
 
 from apps.audit import services as audit
 from apps.core.exceptions import Conflict, NotFound, PermissionDenied, ValidationFailed
@@ -279,8 +280,9 @@ def permanently_delete_organization(org: Organization, *, actor, reason: str = "
             if "incidents_servicerequest" in existing_tables:
                 cur.execute("UPDATE incidents_servicerequest SET duplicate_of_id = NULL WHERE organization_id = %s", [org_id])
 
+            allowed_tables = frozenset(tenant_tables)
             for tbl in tenant_tables:
-                if tbl not in existing_tables:
+                if tbl not in allowed_tables or tbl not in existing_tables:
                     continue
                 if tbl == "rbac_rolepermission":
                     cur.execute(
@@ -293,7 +295,8 @@ def permanently_delete_organization(org: Organization, *, actor, reason: str = "
                         [org_id],
                     )
                 else:
-                    cur.execute(f"DELETE FROM {tbl} WHERE organization_id = %s", [org_id])
+                    stmt = sql.SQL("DELETE FROM {} WHERE organization_id = %s").format(sql.Identifier(tbl))
+                    cur.execute(stmt.as_string(cur.connection), [org_id])
 
             if connection.vendor == "postgresql" and "audit_auditlog" in existing_tables:
                 cur.execute("SET CONSTRAINTS ALL DEFERRED")

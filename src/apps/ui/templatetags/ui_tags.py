@@ -1,8 +1,8 @@
 import json
 
 from django import template
-from django.utils.html import format_html
-from django.utils.safestring import mark_safe
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import SafeString
 
 register = template.Library()
 
@@ -111,9 +111,9 @@ def icon(name, size=18, **kwargs):
     cls_str = f"fx-icon {cls}".strip()
     path = _ICONS.get(name, _ICONS["grid"])
     return format_html(
-        '<svg class="{0}" width="{1}" height="{1}" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{2}</svg>',
-        cls_str, size, mark_safe(path),
+        f'<svg class="{{0}}" width="{{1}}" height="{{1}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>',
+        cls_str, size,
     )
 
 
@@ -150,7 +150,7 @@ def status_badge(value):
 @register.simple_tag
 def component_health_badge(asset, show_icon=True, show_count=True, extra_class=""):
     """Renders a visual component health status badge reflecting active breakdown tickets.
-    
+
     States:
       - HEALTHY: Emerald badge with solid dot (● Healthy)
       - DEGRADED: Amber badge with warning indicator (▲ Degraded)
@@ -195,18 +195,18 @@ def component_health_badge(asset, show_icon=True, show_count=True, extra_class="
         tooltip = f"Component Health: {label}"
 
     if status == "CRITICAL":
-        indicator = '<span class="fx-health-dot fx-health-pulse bg-danger" aria-hidden="true"></span>'
+        indicator = SafeString('<span class="fx-health-dot fx-health-pulse bg-danger" aria-hidden="true"></span>')
     elif status == "DEGRADED":
-        indicator = '<span class="fx-health-dot bg-warning" aria-hidden="true"></span>'
+        indicator = SafeString('<span class="fx-health-dot bg-warning" aria-hidden="true"></span>')
     elif status == "HEALTHY":
-        indicator = '<span class="fx-health-dot bg-success" aria-hidden="true"></span>'
+        indicator = SafeString('<span class="fx-health-dot bg-success" aria-hidden="true"></span>')
     else:
-        indicator = '<span class="fx-health-dot bg-secondary" aria-hidden="true"></span>'
+        indicator = SafeString('<span class="fx-health-dot bg-secondary" aria-hidden="true"></span>')
 
     extra = f" {extra_class}".strip()
     return format_html(
         '<span class="badge fx-badge fx-health-badge fx-health-{} {}" title="{}" data-health-status="{}" data-breakdown-count="{}">{}{}</span>',
-        tone, extra, tooltip, status, count, mark_safe(indicator), label
+        tone, extra, tooltip, status, count, indicator, label,
     )
 
 
@@ -266,12 +266,17 @@ def hierarchy_trail(asset):
         ancs = []
     if not ancs:
         return ""
-    items = []
-    for a in ancs:
-        items.append(f'<a href="/app/assets/{a.pk}/?tab=hierarchy" class="text-decoration-none">{a.asset_tag}</a>')
-    items.append(f'<span class="fw-semibold text-dark">{asset.asset_tag}</span>')
-    trail_html = ' <span class="text-muted mx-1">›</span> '.join(items)
-    return format_html('<span class="fx-hierarchy-trail small text-body-secondary">Machine Path: {}</span>', mark_safe(trail_html))
+    parent_items = [
+        format_html('<a href="/app/assets/{}/?tab=hierarchy" class="text-decoration-none">{}</a>', a.pk, a.asset_tag)
+        for a in ancs
+    ]
+    current_item = format_html('<span class="fw-semibold text-dark">{}</span>', asset.asset_tag)
+    trail_html = format_html_join(
+        SafeString(' <span class="text-muted mx-1">›</span> '),
+        "{}",
+        [(item,) for item in [*parent_items, current_item]],
+    )
+    return format_html('<span class="fx-hierarchy-trail small text-body-secondary">Machine Path: {}</span>', trail_html)
 
 
 _SORT_ALIASES = {
@@ -334,10 +339,10 @@ def sort_icon(context, field):
     aliases = _SORT_ALIASES.get(field, (field,))
 
     if current_ordering in aliases:
-        return mark_safe('<span class="text-primary ms-1" title="Ascending">▲</span>')
+        return SafeString('<span class="text-primary ms-1" title="Ascending">▲</span>')
     elif any(current_ordering == f"-{a}" for a in aliases):
-        return mark_safe('<span class="text-primary ms-1" title="Descending">▼</span>')
-    return mark_safe('<span class="text-muted opacity-50 ms-1" style="font-size: 0.75em;">↕</span>')
+        return SafeString('<span class="text-primary ms-1" title="Descending">▼</span>')
+    return SafeString('<span class="text-muted opacity-50 ms-1" style="font-size: 0.75em;">↕</span>')
 
 
 
