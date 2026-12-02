@@ -5,6 +5,8 @@ throttling treated all users as one client. ``client_ip`` honours X-Forwarded-Fo
 proxy hops configured in ``TRUSTED_PROXY_COUNT`` (0 = ignore the header entirely, so it cannot be spoofed).
 """
 import ipaddress
+import socket
+from urllib.parse import urlparse
 
 from django.conf import settings
 
@@ -92,3 +94,81 @@ def is_suppressed_test_email(email: str) -> bool:
         return False
     cleaned = (email or "").strip().lower()
     return bool(cleaned) and any(cleaned.endswith(suffix) for suffix in _SUPPRESSED_EMAIL_SUFFIXES)
+
+
+_METADATA_HOSTS = frozenset({
+    "localhost",
+    "metadata.google.internal",
+    "metadata",
+    "instance-data",
+    "169.254.169.254",
+    "127.0.0.1",
+    "::1",
+    "0",
+})
+
+
+def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+        return True
+    ipv4_mapped = getattr(ip, "ipv4_mapped", None)
+    if ipv4_mapped is not None:
+        return _is_blocked_ip(ipv4_mapped)
+    return False
+
+
+def validate_webhook_url(value: str) -> str:
+    """Validate that a webhook target URL is public HTTP(S) and does not resolve to internal/metadata IPs."""
+    parsed = urlparse(value or "")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Target URL must use http:// or https:// with a valid host.")
+    host = (parsed.hostname or "").lower().strip()
+    if not host:
+        raise ValueError("Target URL cannot point to loopback, private, or cloud metadata addresses.")
+
+    blocked_msg = "Target URL cannot point to loopback, private, or cloud metadata addresses."
+    if host in _METADATA_HOSTS or host.endswith(".internal") or host.endswith(".local"):
+        raise ValueError(blocked_msg)
+
+    if host.isdigit():
+        try:
+            ip = ipaddress.IPv4Address(int(host))
+        except (ValueError, ipaddress.AddressValueError) as exc:
+            raise ValueError(blocked_msg) from exc
+        if _is_blocked_ip(ip):
+            raise ValueError(blocked_msg)
+
+    try:
+        raw_ip = socket.inet_aton(host)
+    except OSError:
+        raw_ip = None
+    if raw_ip is not None:
+        ip_str = socket.inet_ntoa(raw_ip)
+        try:
+            if _is_blocked_ip(ipaddress.ip_address(ip_str)):
+                raise ValueError(blocked_msg)
+        except ValueError as exc:
+            if str(exc) == blocked_msg:
+                raise
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and _is_blocked_ip(ip):
+        raise ValueError(blocked_msg)
+
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        infos = []
+    for _family, _, _, _, sockaddr in infos:
+        ip_str = sockaddr[0]
+        try:
+            if _is_blocked_ip(ipaddress.ip_address(ip_str)):
+                raise ValueError(blocked_msg)
+        except ValueError as exc:
+            if str(exc) == blocked_msg:
+                raise
+
+    return value

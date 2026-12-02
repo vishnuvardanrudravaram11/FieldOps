@@ -3,18 +3,49 @@ import hashlib
 import hmac
 import json
 import logging
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlparse
 
 from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.models import IntegrationEvent, WebhookEndpoint
+from apps.core.net import validate_webhook_url
 from apps.core.tenant import tenant_context
 
 logger = logging.getLogger(__name__)
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTP redirects on outbound webhooks to prevent SSRF redirect bypasses."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            newurl, code, f"Webhook HTTP redirects are disabled ({code}).", headers, fp
+        )
+
+
+def _build_webhook_opener() -> urllib.request.OpenerDirector:
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        _NoRedirectHandler(),
+        urllib.request.UnknownHandler(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_WEBHOOK_OPENER = _build_webhook_opener()
+
+
+def _send_webhook_request(req: urllib.request.Request, *, timeout: int = 5):
+    return _WEBHOOK_OPENER.open(req, timeout=timeout)
 
 # Registry of handlers for integration events: event_type -> list of callables
 _HANDLERS: dict[str, list[Callable[[IntegrationEvent], Any]]] = {}
@@ -97,14 +128,12 @@ def dispatch_webhooks(event: IntegrationEvent) -> None:
         patterns = [p.strip() for p in (endpoint.event_pattern or "*").split(",") if p.strip()] or ["*"]
         if not any(fnmatch.fnmatchcase(event.event_type, pat) for pat in patterns):
             continue
-        parsed = urlparse(endpoint.target_url or "")
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ValueError(f"Unsupported webhook target URL scheme for endpoint {endpoint.pk}")
+        target_url = validate_webhook_url(endpoint.target_url)
 
         secret = (endpoint.secret_token or "").encode("utf-8")
         signature = hmac.new(secret, body_bytes, hashlib.sha256).hexdigest()
         req = urllib.request.Request(
-            endpoint.target_url,
+            target_url,
             data=body_bytes,
             headers={
                 "Content-Type": "application/json",
@@ -114,7 +143,7 @@ def dispatch_webhooks(event: IntegrationEvent) -> None:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with _send_webhook_request(req, timeout=5) as resp:
                 status_code = getattr(resp, "status", 200)
                 if status_code >= 400:
                     raise RuntimeError(f"Webhook endpoint {endpoint.pk} returned HTTP {status_code}")
