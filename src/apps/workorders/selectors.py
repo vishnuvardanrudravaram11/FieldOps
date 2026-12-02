@@ -129,9 +129,6 @@ def filter_work_orders(queryset, params, membership):
     return qs
 
 
-work_orders_for = work_order_list
-
-
 def evidence_for(wo):
     return Attachment.objects.for_organization(wo.organization).filter(work_order_links__work_order=wo)
 

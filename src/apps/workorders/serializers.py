@@ -332,21 +332,6 @@ class WorkOrderReasonSerializer(serializers.Serializer):
             raise serializers.ValidationError(exc.message)
 
 
-class WorkOrderTransitionSerializer(StrictInputSerializer):
-    action = serializers.ChoiceField(
-        choices=[
-            "plan", "assign", "reassign", "dispatch", "start", "hold",
-            "resume", "complete", "submit_for_review", "close", "return_for_rework"
-        ],
-        required=True,
-        help_text="Lifecycle transition action to perform."
-    )
-    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
-    assigned_to = serializers.UUIDField(required=False, allow_null=True)
-    resolution_notes = serializers.CharField(max_length=2000, required=False, allow_blank=True)
-    expected_version = serializers.IntegerField(required=False)
-
-
 class WorkOrderCompleteSerializer(StrictInputSerializer):
     resolution_notes = serializers.CharField(min_length=10, required=False)
     summary = serializers.CharField(required=False, allow_blank=True)
