@@ -3,8 +3,10 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import render
+from django.http import Http404, JsonResponse
+from django.shortcuts import redirect, render
 from django.views import View
 
 from apps.assets.models import Asset
@@ -20,6 +22,7 @@ from apps.ui.utils import is_technician_membership
 from apps.workorders.models import WorkOrder, WorkOrderLabor
 
 from .forms import AnalyticsHubFilterForm, SnapshotFilterForm
+from .models import ReportSnapshot
 
 
 def _build_completion_trend_bars(trend: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -365,14 +368,6 @@ class MyWorkDashboardView(MemberOnlyMixin, View):
             "date_to": end_dt.date().isoformat(),
         }
         return render(request, self.template_name, context)
-
-
-from django.contrib import messages
-from django.http import Http404, JsonResponse
-from django.shortcuts import redirect
-
-from . import services
-from .models import ReportSnapshot
 
 
 class SnapshotListView(TenantPermissionMixin, View):
