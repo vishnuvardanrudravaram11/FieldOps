@@ -738,10 +738,14 @@ def get_operations_dashboard(organization: Organization, sites: list[Site], star
 def get_assets_dashboard(organization: Organization, sites: list[Site], start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Consolidates Assets Section metrics (Downtime, MTBF, Top Failing Equipment)."""
     site_ids = [s.pk for s in sites]
-    assets_qs = Asset.objects.filter(organization=organization, site_id__in=site_ids)
-    total_assets = assets_qs.count()
-    active_assets = assets_qs.filter(status=Asset.Status.ACTIVE).count()
-    maintenance_assets = assets_qs.filter(status=Asset.Status.UNDER_MAINTENANCE).count()
+    asset_counts = Asset.objects.filter(organization=organization, site_id__in=site_ids).aggregate(
+        total=Count("id"),
+        active=Count("id", filter=Q(status=Asset.Status.ACTIVE)),
+        maintenance=Count("id", filter=Q(status=Asset.Status.UNDER_MAINTENANCE)),
+    )
+    total_assets = asset_counts["total"] or 0
+    active_assets = asset_counts["active"] or 0
+    maintenance_assets = asset_counts["maintenance"] or 0
 
     dt_res = compute_downtime_hours(organization, sites, start_dt, end_dt)
     mtbf_res = compute_mtbf(organization, sites, start_dt, end_dt, dt_res["numeric"])
