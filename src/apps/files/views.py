@@ -44,15 +44,13 @@ def _ensure_membership(request, org_hint: str | None = None):
 
 
 def _authenticate_request(request):
-    """Authenticate request using either existing session, JWT Bearer header, or token query param."""
+    """Authenticate request using either existing session or JWT Bearer header."""
     if getattr(request, "user", None) and request.user.is_authenticated:
         return
     auth_header = request.headers.get("Authorization") or request.META.get("HTTP_AUTHORIZATION") or ""
     token_str = ""
     if auth_header.startswith("Bearer "):
         token_str = auth_header[7:].strip()
-    elif "token" in request.GET:
-        token_str = request.GET["token"].strip()
 
     if token_str:
         try:

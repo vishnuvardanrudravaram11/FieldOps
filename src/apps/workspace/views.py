@@ -5,6 +5,7 @@ from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.html import format_html
 from django.views import View
 
 from apps.core.exceptions import DomainError
@@ -39,7 +40,7 @@ class JobExecutionDrawerView(TenantPermissionMixin, View):
             summary = services.get_drawer_summary(wo, membership=request.membership)
         except DomainError as exc:
             messages.error(request, exc.message)
-            return HttpResponse(f'<div class="alert alert-danger">{exc.message}</div>', status=403)
+            return HttpResponse(format_html('<div class="alert alert-danger">{}</div>', exc.message), status=403)
 
         return render(request, "workspace/_drawer.html", summary)
 
