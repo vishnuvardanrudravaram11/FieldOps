@@ -169,7 +169,11 @@ def run_tests_for_browser(p, browser_spec):
         assert res_h.status == 200, f"Expected 200 for hierarchy hub, got {res_h.status}"
 
         # Navigate to Asset Detail (Live Asset)
-        asset_id = "364ac9b2-204c-4db4-9e80-4b2eeefd1598"
+        res_list = page.request.get(f"{BASE_URL}/api/v1/assets/")
+        assert res_list.status == 200
+        assets = res_list.json().get("results", [])
+        assert assets, "No assets found in test database"
+        asset_id = assets[0]["id"]
         res_d = page.goto(f"{BASE_URL}/app/assets/{asset_id}/")
         page.wait_for_load_state("networkidle")
         assert res_d.status == 200, f"Expected 200 for asset detail, got {res_d.status}"

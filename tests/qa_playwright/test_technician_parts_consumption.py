@@ -7,6 +7,7 @@ Tests:
 4. Terminal State: Consuming remaining balance transitions status to CONSUMED and shows completion state.
 5. Security / RBAC: Unauthorized user cannot execute parts consumption.
 """
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -14,24 +15,18 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-WO_PK = "55f095fb-fe9f-4b99-be70-605112f668a2"
-PART_NUMBER = "PUMP-SEAL-20"
-PART_LINE_PK = "3605ddba-fe86-4f62-8413-a9f2b9cbced0"
-
 
 @pytest.fixture(scope="module")
 def setup_parts_work_order():
-    """Ensure WO-000003 is IN_PROGRESS and has an issued part line with 5.000 outstanding."""
+    """Ensure a lead technician work order is IN_PROGRESS and has an issued part line with 5.000 outstanding."""
     script_path = Path(__file__).resolve().parent.parent.parent / "scripts" / "reset_qa_parts.py"
     res = subprocess.run([sys.executable, str(script_path)], capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"Reset script failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
-    return {
-        "work_order_pk": WO_PK,
-        "order_number": "WO-000003",
-        "part_number": PART_NUMBER,
-        "part_line_pk": PART_LINE_PK,
-    }
+    json_line = next((line.strip() for line in reversed(res.stdout.splitlines()) if line.strip().startswith("{")), None)
+    if json_line is None:
+        raise RuntimeError(f"reset_qa_parts.py produced no JSON output:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+    return json.loads(json_line)
 
 
 def test_technician_job_detail_allocated_parts_ui(page: Page, base_url: str, login_as, setup_parts_work_order):
@@ -102,8 +97,8 @@ def test_technician_consumes_part_on_job_detail_success(page: Page, base_url: st
 
     # Verify updated values in ledger table
     ledger_row = page.locator("#parts-consumption-section table tbody tr").first
-    expect(ledger_row.locator("td:nth-child(4)")).to_contain_text("2")  # Used column
-    expect(ledger_row.locator("td:nth-child(5)")).to_contain_text("3")  # Outstanding column
+    expect(ledger_row.locator("td[data-label='Used']")).to_contain_text("2")
+    expect(ledger_row.locator("td[data-label='Outstanding']")).to_contain_text("3")
 
     # Verify summary outstanding reflects 3
     expect(page.locator("#summary-outstanding")).to_contain_text("3")
@@ -132,8 +127,8 @@ def test_technician_drawer_quick_consume_htmx(page: Page, base_url: str, login_a
     drawer_parts = page.locator("#technicianExecutionDrawer .card:has-text('Allocated Parts')")
     expect(drawer_parts).to_be_visible()
 
-    # Fill quantity 1.000 in drawer form
-    drawer_form = drawer_parts.locator("form")
+    # Fill quantity 1.000 in drawer consume form
+    drawer_form = drawer_parts.locator("form:has(button:has-text('Consume Part'))")
     drawer_form.locator("input[name='quantity']").fill("1.000")
 
     # Submit HTMX form

@@ -220,7 +220,7 @@ def seed():
             actor=admin_user,
         )
         hierarchy.add_component(
-            parent=comp_unit,
+            parent=root_chiller,
             child=impeller,
             relationship_type="REPLACEABLE_PART",
             quantity=1,
@@ -245,7 +245,7 @@ def seed():
             actor=admin_user,
         )
         hierarchy.add_component(
-            parent=comp_unit,
+            parent=root_chiller,
             child=bearing,
             relationship_type="REPLACEABLE_PART",
             quantity=2,
@@ -316,6 +316,21 @@ def seed():
         
         m2 = asset_services.create_meter(root_chiller, name="Energy Consumption", unit="kWh", actor=admin_user)
         asset_services.record_reading(m2, value=Decimal("245100.0"), notes="End of month telemetry", actor=admin_user)
+
+    from apps.workorders import services as wo_services
+    from apps.workorders.models import WorkOrder
+
+    if not WorkOrder.objects.filter(organization=org, status=WorkOrder.Status.DRAFT).exists():
+        wo_services.create_work_order(
+            org,
+            site=site_cmb,
+            asset=root_chiller,
+            title="Chiller Condenser Coil Cleaning Plan",
+            description="Draft preventive cleaning work order for planning queue.",
+            work_type=WorkOrder.WorkType.PREVENTIVE,
+            priority=WorkOrder.Priority.MEDIUM,
+            actor=admin_user,
+        )
 
     print(f"[OK] Full Asset Hierarchy Tree created under {root_chiller.asset_tag}")
     print("\n=======================================================")

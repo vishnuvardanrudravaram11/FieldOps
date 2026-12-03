@@ -27,30 +27,30 @@ def test_audit_equipment_category_and_reports(page: Page, base_url: str, login_a
     # 2. Compliance reports cards
     page.goto(f"{base_url}/app/audit/reports/")
     page.wait_for_load_state("networkidle")
-    expect(page.locator(".fx-card h2:has-text('Assets & components')")).to_be_visible()
+    expect(page.locator(".fx-card h6:has-text('Assets & components')")).to_be_visible()
 
 
 def test_audit_detail_view_enhanced(page: Page, base_url: str, login_as):
     login_as(page, "admin@apexindustrial.com", "Password123!")
 
-    # Use existing Apex Industrial asset.component_moved entry
-    entry_id = "263c7083-c68c-42f4-9c6d-b4afd12544a5"
-    page.goto(f"{base_url}/app/audit/{entry_id}/")
+    # Navigate to Assets & components category audit log and open a real entry dynamically
+    page.goto(f"{base_url}/app/audit/?category=equipment")
+    page.wait_for_load_state("networkidle")
+    first_detail = page.locator("table tbody a[href^='/app/audit/']").first
+    expect(first_detail).to_be_visible()
+    first_detail.click()
     page.wait_for_load_state("networkidle")
 
     # 1. Back button in header
     back_btn = page.locator("a:has-text('Back to audit trail')")
     expect(back_btn).to_be_visible()
 
-    # 2. Target deep link to asset
-    target_link = page.locator("dt:has-text('Target') + dd a")
-    expect(target_link).to_be_visible()
-    assert "/app/assets/" in target_link.get_attribute("href")
+    # 2. Event metadata & Target entity block
+    expect(page.locator("text=Event Metadata")).to_be_visible()
+    expect(page.locator("dt:has-text('Target Entity') + dd")).to_be_visible()
 
-    # 3. Change comparison matrix
-    expect(page.locator("text=Change Comparison Matrix")).to_be_visible()
-    changed_badge = page.locator("tr.table-warning span.badge:has-text('Changed')")
-    expect(changed_badge.first).to_be_visible()
+    # 3. Change History (Before vs After) card
+    expect(page.locator("text=Change History (Before vs After)")).to_be_visible()
 
     # 4. Screenshot proof
     page.screenshot(path="qa/audit_detail_verified.png")

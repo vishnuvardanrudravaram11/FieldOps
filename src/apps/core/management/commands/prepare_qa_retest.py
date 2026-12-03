@@ -64,7 +64,7 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f"   [WARN] seed_user_roles: {e}"))
 
             try:
-                call_command("seed_phase1_demo")
+                call_command("seed_phase1_demo", "--org", "demo-organization")
                 self.stdout.write(self.style.SUCCESS("   [OK] Asset categories, assets, and meters seeded."))
             except Exception as e:
                 self.stdout.write(self.style.WARNING(f"   [WARN] seed_phase1_demo: {e}"))
@@ -185,25 +185,26 @@ class Command(BaseCommand):
                 provider = ServiceProvider.objects.create(
                     organization=org,
                     name="Apex Service Partner",
-                    contact_email="service@apexpartner.com",
+                    email="service@apexpartner.com",
                     is_active=True,
                 )
             agreement, _ = CoverageAgreement.objects.get_or_create(
                 organization=org,
-                provider=provider,
-                agreement_number="AGR-QA-1001",
+                reference="AGR-QA-1001",
                 defaults={
-                    "name": "Standard SLA Coverage",
+                    "provider": provider,
+                    "site": asset.site,
+                    "title": "Standard SLA Coverage",
                     "kind": CoverageAgreement.Kind.WARRANTY,
                     "start_date": date.today() - timedelta(days=30),
                     "end_date": date.today() + timedelta(days=365),
-                    "status": CoverageAgreement.Status.ACTIVE,
+                    "is_active": True,
                 },
             )
             if not CoveredAsset.objects.filter(agreement=agreement, asset=asset).exists():
                 CoveredAsset.objects.create(
+                    organization=org,
                     agreement=agreement,
                     asset=asset,
-                    sla_tier="STANDARD",
                 )
                 self.stdout.write(self.style.SUCCESS("   [OK] Coverage agreement and covered asset seeded."))

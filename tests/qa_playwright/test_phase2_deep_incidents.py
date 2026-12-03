@@ -7,11 +7,11 @@ from playwright.sync_api import Page, expect
 
 
 def test_incident_create_role_guard(page: Page, base_url: str, login_as):
-    """Verify role gate: supervisor lacking incident.create receives 403 Forbidden."""
-    login_as(page, "supervisor@apexindustrial.com", "Password123!")
+    """Verify role gate: asset_manager lacking incident.create receives 403 Forbidden."""
+    login_as(page, "asset.manager@apexindustrial.com", "Password123!")
     res = page.goto(f"{base_url}/app/incidents/new/")
     page.wait_for_load_state("networkidle")
-    assert res.status == 403, f"Expected 403 for supervisor lacking incident.create, got {res.status}"
+    assert res.status == 403, f"Expected 403 for asset_manager lacking incident.create, got {res.status}"
 
 
 def test_incident_create_page_renders_cleanly(page: Page, base_url: str, login_as):
@@ -55,8 +55,9 @@ def test_incident_end_to_end_lifecycle_to_work_order(page: Page, base_url: str, 
     assert chosen_val, "No asset available in incident creation dropdown!"
     asset_select.select_option(chosen_val)
 
-    import uuid
-    run_id = uuid.uuid4().hex[:6]
+    import random
+    import string
+    run_id = "".join(random.choices(string.ascii_lowercase, k=6))
     incident_title = f"Chiller Safety Trip {run_id}"
     incident_desc = f"Drift reading anomaly detected on secondary pressure valve {run_id}."
     # Fill title and description
@@ -76,7 +77,7 @@ def test_incident_end_to_end_lifecycle_to_work_order(page: Page, base_url: str, 
         override_btn.click()
         page.fill("textarea[name='override_reason'], input[name='override_reason']", "Isolated separate valve anomaly on circuit B")
 
-    submit_btn = page.locator("#submitBtn, button[type='submit'], button:has-text('Submit report')")
+    submit_btn = page.locator("#submitBtn, main button[type='submit'], main button:has-text('Submit report')")
     submit_btn.first.click()
     page.wait_for_load_state("networkidle")
 
@@ -112,9 +113,9 @@ def test_incident_end_to_end_lifecycle_to_work_order(page: Page, base_url: str, 
     # Step 3: Click Create Work Order
     page.goto(f"{base_url}/app/incidents/{incident_pk}/")
     page.wait_for_load_state("networkidle")
-    create_wo_btn = page.locator("button:has-text('Create work order'), button:has-text('Create Work Order')")
-    assert create_wo_btn.is_visible(), "Create Work Order button not visible on APPROVED incident!"
-    create_wo_btn.click()
+    create_wo_btn = page.locator("#btn-convert-work-order, button:has-text('Convert to Work Order'), button:has-text('Create work order'), button:has-text('Create Work Order')")
+    assert create_wo_btn.first.is_visible(), "Create Work Order button not visible on APPROVED incident!"
+    create_wo_btn.first.click()
     page.wait_for_load_state("networkidle")
 
     # Verifies redirected to work-orders detail page
