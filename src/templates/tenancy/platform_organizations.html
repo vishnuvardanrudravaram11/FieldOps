@@ -15,10 +15,10 @@
   </div>
   <div class="d-flex gap-2 align-items-center">
     <a class="btn btn-outline-secondary" href="{% url 'platform_admin:overview' %}" data-action="go-back" data-fallback="{% url 'platform_admin:overview' %}">
-      <i class="bi bi-arrow-left me-1"></i> Back
+      {% icon 'arrow-left' 15 cls='me-1' %} Back
     </a>
     <a class="btn btn-primary" href="{% url 'platform_admin:organization_create' %}">
-      <i class="bi bi-plus-lg me-1"></i> New Organization
+      {% icon 'plus' 15 cls='me-1' %} New Organization
     </a>
     <a class="btn btn-outline-secondary" href="{% url 'platform_admin:audit' %}">Platform audit</a>
   </div>
@@ -99,7 +99,7 @@
             <div class="d-inline-flex gap-1 align-items-center">
               {% if org.owner_user %}
                 <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#ownerModal{{ org.pk }}" title="View or change owner credentials">
-                  <i class="bi bi-key me-1"></i> Owner Credentials
+                  {% icon 'key' 13 cls='me-1' %} Owner Credentials
                 </button>
               {% endif %}
               {% if org.is_scheduled_for_deletion %}
@@ -118,7 +118,7 @@
                           data-confirm="Immediately delete '{{ org.name|escapejs }}' and permanently erase all sites, assets, work orders, inventory, and user memberships? This action cannot be undone."
                           data-confirm-type="{{ org.name }}"
                           data-confirm-ok-label="Permanently Delete">
-                    <i class="bi bi-trash3 me-1"></i> Delete Now
+                    {% icon 'trash-2' 13 cls='me-1' %} Delete Now
                   </button>
                 </form>
               {% else %}
@@ -156,7 +156,7 @@
                     {% csrf_token %}
                     <div class="modal-header">
                       <h5 class="modal-title" id="ownerModalLabel{{ org.pk }}">
-                        <i class="bi bi-person-badge me-1"></i> Owner Credentials · {{ org.name }}
+                        {% icon 'person-badge' 16 cls='me-1' %} Owner Credentials · {{ org.name }}
                       </h5>
                       <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
@@ -179,7 +179,7 @@
                       </div>
 
                       <div class="alert alert-info py-2 px-3 small mb-3">
-                        <i class="bi bi-info-circle me-1"></i>
+                        {% icon 'info' 14 cls='me-1' %}
                         As Platform Super Administrator, you can view the owner details and set or reset their login password.
                       </div>
 
@@ -196,7 +196,7 @@
                     <div class="modal-footer">
                       <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                       <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-check-circle me-1"></i> Update Owner Password
+                        {% icon 'check-circle' 14 cls='me-1' %} Update Owner Password
                       </button>
                     </div>
                   </form>
@@ -213,7 +213,7 @@
                     {% csrf_token %}
                     <div class="modal-header bg-danger text-white">
                       <h5 class="modal-title" id="deleteModalLabel{{ org.pk }}">
-                        <i class="bi bi-calendar-x me-1"></i> Schedule Deletion: {{ org.name }}
+                        {% icon 'calendar-x' 16 cls='me-1' %} Schedule Deletion: {{ org.name }}
                       </h5>
                       <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
@@ -246,7 +246,7 @@
                     <div class="modal-footer">
                       <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                       <button type="submit" class="btn btn-danger">
-                        <i class="bi bi-calendar-x me-1"></i> Schedule Deletion
+                        {% icon 'calendar-x' 14 cls='me-1' %} Schedule Deletion
                       </button>
                     </div>
                   </form>

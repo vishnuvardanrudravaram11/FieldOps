@@ -55,14 +55,14 @@
       <form method="post" novalidate id="sla_profile_form">{% csrf_token %}
         {% if form.non_field_errors %}
         <div class="alert alert-danger py-2 mb-3 d-flex align-items-center gap-2" role="alert">
-          <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+          {% icon 'alert-triangle' 18 cls='flex-shrink-0' %}
           <div>{{ form.non_field_errors.0 }}</div>
         </div>
         {% endif %}
 
         <!-- Section 1: Profile & Scope -->
         <div class="form-section-title d-flex align-items-center gap-2">
-          <i class="bi bi-bullseye text-primary"></i>
+          {% icon 'bullseye' 16 cls='text-primary' %}
           <span>1. Profile & Target Scope</span>
         </div>
 
@@ -87,7 +87,7 @@
         <!-- Optional Scope Filters & Overrides -->
         <details class="mb-3 border rounded-3 p-2 bg-light-subtle" {% if form.client.value or form.contract.value or form.asset.value or form.asset_category.value or form.coverage_only.value or profile.client or profile.contract or profile.asset or profile.asset_category %}open{% endif %}>
           <summary class="fw-semibold small cursor-pointer text-primary d-flex align-items-center gap-1">
-            <i class="bi bi-funnel"></i>
+            {% icon 'funnel' 14 %}
             <span>Specific Scope Filters & Overrides (Optional)</span>
             <span class="text-body-secondary fw-normal ms-1" style="font-size: 0.76rem;">&mdash; Match specific client, contract agreement, or equipment</span>
           </summary>
@@ -117,7 +117,7 @@
 
         <!-- Section 2: Schedule & Pause Rules -->
         <div class="form-section-title d-flex align-items-center gap-2">
-          <i class="bi bi-clock text-primary"></i>
+          {% icon 'clock' 16 cls='text-primary' %}
           <span>2. Schedule & Pause Rules</span>
         </div>
 
@@ -136,7 +136,7 @@
                 <div class="d-flex justify-content-between align-items-center mt-1">
                   <span class="text-body-secondary small" style="font-size: 0.74rem;">Schedule determines business hours &amp; holidays.</span>
                   <a href="{% url 'sites:list' %}" target="_blank" class="text-decoration-none small" style="font-size: 0.74rem;" title="Manage site operating calendars">
-                    <i class="bi bi-box-arrow-up-right me-1"></i>Site Calendars
+                    {% icon 'external-link' 12 cls='me-1' %}Site Calendars
                   </a>
                 </div>
               </div>
@@ -146,7 +146,7 @@
           <div class="col-md-6">
             <div class="card h-100 border rounded-3 p-2 bg-light-subtle">
               <div class="fw-semibold mb-1 d-flex align-items-center gap-1 small">
-                <i class="bi bi-pause-circle text-warning"></i>
+                {% icon 'pause-circle' 14 cls='text-warning' %}
                 <span>Pause States</span>
               </div>
               <div class="text-body-secondary mb-2" style="font-size: 0.76rem;">
@@ -164,7 +164,7 @@
         <!-- Section 3: Priority Targets -->
         <div class="form-section-title d-flex align-items-center justify-content-between mt-3">
           <div class="d-flex align-items-center gap-2">
-            <i class="bi bi-stopwatch text-primary"></i>
+            {% icon 'stopwatch' 16 cls='text-primary' %}
             <span>3. Priority Targets (Response &amp; Resolution Deadlines)</span>
           </div>
           <span class="badge bg-primary-subtle text-primary" style="font-size: 0.72rem;">Required for Profile Activation</span>
@@ -251,7 +251,7 @@
         <!-- Section 4: Automated Escalation & Notification Rules -->
         <div class="form-section-title d-flex align-items-center justify-content-between mt-3">
           <div class="d-flex align-items-center gap-2">
-            <i class="bi bi-bell text-primary"></i>
+            {% icon 'bell' 16 cls='text-primary' %}
             <span>4. Automated Escalation &amp; Notification Rules</span>
           </div>
           <span class="badge bg-light text-secondary border" style="font-size: 0.72rem;">Multi-tier Lifecycle</span>
@@ -313,7 +313,7 @@
               </label>
             </div>
             <span class="text-body-secondary small" style="font-size: 0.74rem;">
-              <i class="bi bi-info-circle me-1"></i>Additional escalation tiers can also be managed from the Profile Detail page.
+              {% icon 'info' 13 cls='me-1' %}Additional escalation tiers can also be managed from the Profile Detail page.
             </span>
           </div>
         </div>
@@ -331,7 +331,7 @@
           <div class="d-flex align-items-center gap-2">
             <a class="btn btn-sm btn-outline-secondary px-3" href="{{ cancel_url }}">Cancel</a>
             <button type="submit" class="btn btn-sm btn-primary px-4 fw-semibold shadow-sm">
-              <i class="bi bi-check-circle me-1"></i>{{ submit|default:"Create profile" }}
+              {% icon 'check-circle' 14 cls='me-1' %}{{ submit|default:"Create profile" }}
             </button>
           </div>
         </div>
@@ -405,7 +405,7 @@
 
       if (rm && rsm) {
         var warnMins = Math.round(rsm * (w / 100));
-        targetPreview.innerHTML = '<i class="bi bi-check-circle me-1 text-success"></i>Resp: <strong>' + rm + 'm</strong> &middot; Resol: <strong>' + (rsm >= 60 ? (rsm/60).toFixed(1).replace(".0","") + 'h (' + rsm + 'm)' : rsm + 'm') + '</strong> &middot; Warning at <strong>' + w + '% (' + warnMins + 'm)</strong>';
+        targetPreview.innerHTML = '<svg class="fx-icon me-1 text-success" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Resp: <strong>' + rm + 'm</strong> &middot; Resol: <strong>' + (rsm >= 60 ? (rsm/60).toFixed(1).replace(".0","") + 'h (' + rsm + 'm)' : rsm + 'm') + '</strong> &middot; Warning at <strong>' + w + '% (' + warnMins + 'm)</strong>';
       } else {
         targetPreview.textContent = "";
       }

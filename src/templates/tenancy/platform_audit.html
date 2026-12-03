@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% load ui_tags %}
 {% block title %}Platform Audit · FieldOps Nexus{% endblock %}
 {% block content %}
 <div class="fx-page-header">
@@ -16,10 +17,10 @@
   </div>
   <div class="d-flex gap-2">
     <a class="btn btn-outline-secondary" href="{% url 'platform_admin:overview' %}" data-action="go-back" data-fallback="{% url 'platform_admin:overview' %}">
-      <i class="bi bi-arrow-left me-1"></i> Back
+      {% icon 'arrow-left' 15 cls='me-1' %} Back
     </a>
     <a class="btn btn-outline-secondary" href="{% url 'platform_admin:organizations' %}">
-      <i class="bi bi-building me-1"></i> Organizations
+      {% icon 'building' 15 cls='me-1' %} Organizations
     </a>
   </div>
 </div>
@@ -29,7 +30,7 @@
     <div class="col-md-5">
       <div class="input-group">
         <span class="input-group-text bg-transparent border-end-0 text-muted">
-          <i class="bi bi-search"></i>
+          {% icon 'search' 15 %}
         </span>
         <input type="text" name="q" value="{{ q }}" class="form-control border-start-0" placeholder="Search by actor, action, organization, or target...">
       </div>
@@ -43,7 +44,7 @@
     </div>
     <div class="col-md-4 d-flex gap-2">
       <button type="submit" class="btn btn-secondary">
-        <i class="bi bi-funnel me-1"></i> Filter
+        {% icon 'funnel' 14 cls='me-1' %} Filter
       </button>
       {% if q or category %}
         <a href="{% url 'platform_admin:audit' %}" class="btn btn-outline-secondary">Clear</a>
@@ -73,19 +74,19 @@
             <td>
               {% if entry.action == "auth.login" %}
                 <span class="badge bg-success-subtle text-success border border-success-subtle">
-                  <i class="bi bi-box-arrow-in-right me-1"></i>{{ entry.action }}
+                  {% icon 'log-in' 12 cls='me-1' %}{{ entry.action }}
                 </span>
               {% elif entry.action == "auth.logout" %}
                 <span class="badge bg-secondary-subtle text-secondary border">
-                  <i class="bi bi-box-arrow-right me-1"></i>{{ entry.action }}
+                  {% icon 'log-out' 12 cls='me-1' %}{{ entry.action }}
                 </span>
               {% elif entry.action == "auth.lockout" %}
                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
-                  <i class="bi bi-shield-x me-1"></i>{{ entry.action }}
+                  {% icon 'shield-x' 12 cls='me-1' %}{{ entry.action }}
                 </span>
               {% elif "organization." in entry.action %}
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
-                  <i class="bi bi-building me-1"></i>{{ entry.action }}
+                  {% icon 'building' 12 cls='me-1' %}{{ entry.action }}
                 </span>
               {% else %}
                 <span class="badge bg-light text-dark border">
@@ -95,7 +96,7 @@
             </td>
             <td>
               <div class="d-flex align-items-center">
-                <i class="bi bi-person-circle text-muted me-2"></i>
+                {% icon 'user' 15 cls='text-muted me-2 flex-shrink-0' %}
                 <span class="fw-medium text-truncate" style="max-width: 180px;" title="{{ entry.actor_email }}">
                   {{ entry.actor_email|default:"System" }}
                 </span>
@@ -119,7 +120,7 @@
         {% empty %}
           <tr>
             <td colspan="5" class="text-center py-4 text-body-secondary">
-              <i class="bi bi-shield-check fs-2 d-block mb-2 text-muted"></i>
+              <div class="mb-2 text-muted">{% icon 'shield-check' 28 %}</div>
               No platform audit events found.
             </td>
           </tr>

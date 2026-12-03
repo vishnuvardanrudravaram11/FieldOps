@@ -18,7 +18,7 @@
   </div>
   <div class="d-flex gap-2 align-items-center flex-wrap">
     <a class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1" href="{% url 'sla:trackings' %}" title="View active SLA trackings">
-      <i class="bi bi-clock-history me-1"></i>SLA Tracking
+      {% icon 'clock' 14 cls='me-1' %}SLA Tracking
     </a>
     {% if can_process %}
     <form method="post" action="{% url 'sla:process' %}" class="m-0 d-inline">
@@ -30,7 +30,7 @@
     </form>
     {% endif %}
     <a class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" href="{% url 'sla:profile_new' %}" id="btn-create-profile">
-      <i class="bi bi-plus-lg me-1"></i>New profile
+      {% icon 'plus' 14 cls='me-1' %}New profile
     </a>
   </div>
 </div>
@@ -76,21 +76,21 @@
           <td>
             {% if p.applies_to == "WORK_ORDER" %}
               <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
-                <i class="bi bi-wrench me-1"></i>Work Order
+                {% icon 'wrench' 12 cls='me-1' %}Work Order
               </span>
             {% else %}
               <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
-                <i class="bi bi-exclamation-triangle me-1"></i>Incident / Request
+                {% icon 'alert-triangle' 12 cls='me-1' %}Incident / Request
               </span>
             {% endif %}
           </td>
           <td>
             <div>
               {% if p.site %}
-                <span class="fw-semibold text-body"><i class="bi bi-geo-alt me-1 text-danger"></i>{{ p.site.code }}</span>
+                <span class="fw-semibold text-body">{% icon 'geo-alt' 13 cls='me-1 text-danger' %}{{ p.site.code }}</span>
                 <span class="text-body-secondary small">({{ p.site.name }})</span>
               {% else %}
-                <span class="badge bg-light text-dark border"><i class="bi bi-building me-1 text-secondary"></i>All Sites</span>
+                <span class="badge bg-light text-dark border">{% icon 'building' 12 cls='me-1 text-secondary' %}All Sites</span>
               {% endif %}
             </div>
             <div class="small text-body-secondary mt-1">
@@ -115,7 +115,7 @@
               {% endfor %}
               {% if p.rules.count %}
                 <div class="small text-body-secondary mt-1">
-                  <i class="bi bi-bell text-primary me-1"></i>{{ p.rules.count }} escalation rule{{ p.rules.count|pluralize }}
+                  {% icon 'bell' 13 cls='text-primary me-1' %}{{ p.rules.count }} escalation rule{{ p.rules.count|pluralize }}
                 </div>
               {% endif %}
             </div>
@@ -129,13 +129,13 @@
           </td>
           <td class="text-end text-nowrap">
             <a href="{% url 'sla:profile' p.pk %}" class="btn btn-sm btn-outline-primary py-0 px-2" title="View targets and escalation rules">
-              <i class="bi bi-eye me-1"></i>View
+              {% icon 'eye' 13 cls='me-1' %}View
             </a>
-            <a href="{% url 'sla:profile_edit' p.pk %}" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1" title="Edit profile settings">
-              <i class="bi bi-pencil"></i>
+            <a href="{% url 'sla:profile_edit' p.pk %}" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1" title="Edit profile settings" aria-label="Edit {{ p.name }}">
+              {% icon 'pencil' 13 %}
             </a>
-            <a href="{% url 'sla:trackings' %}?q={{ p.name|urlencode }}" class="btn btn-sm btn-outline-info py-0 px-2 ms-1" title="View active tracking items for this profile">
-              <i class="bi bi-activity"></i>
+            <a href="{% url 'sla:trackings' %}?q={{ p.name|urlencode }}" class="btn btn-sm btn-outline-info py-0 px-2 ms-1" title="View active tracking items for this profile" aria-label="Trackings for {{ p.name }}">
+              {% icon 'activity' 13 %}
             </a>
           </td>
         </tr>

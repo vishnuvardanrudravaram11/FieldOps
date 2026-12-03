@@ -21,9 +21,9 @@
       {% endif %}
       <span class="badge bg-light text-dark border">
         {% if p.applies_to == "WORK_ORDER" %}
-          <i class="bi bi-wrench me-1 text-primary"></i>Work Order SLA
+          {% icon 'wrench' 13 cls='me-1 text-primary' %}Work Order SLA
         {% else %}
-          <i class="bi bi-exclamation-triangle me-1 text-warning"></i>Incident / Breakdown SLA
+          {% icon 'alert-triangle' 13 cls='me-1 text-warning' %}Incident / Breakdown SLA
         {% endif %}
       </span>
     </div>
@@ -35,10 +35,10 @@
   </div>
   <div class="d-flex gap-2 align-items-center flex-wrap">
     <a class="btn btn-outline-secondary" href="{% url 'sla:profiles' %}" data-action="go-back" data-fallback="{% url 'sla:profiles' %}">
-      <i class="bi bi-arrow-left me-1"></i>Back
+      {% icon 'arrow-left' 14 cls='me-1' %}Back
     </a>
     <a class="btn btn-outline-info" href="{% url 'sla:trackings' %}?q={{ p.name|urlencode }}" title="View active items tracking against this profile">
-      <i class="bi bi-clock-history me-1"></i>Trackings
+      {% icon 'clock' 14 cls='me-1' %}Trackings
     </a>
     {% if can_process %}
     <form method="post" action="{% url 'sla:process' %}" class="m-0 d-inline">
@@ -50,19 +50,19 @@
     </form>
     {% endif %}
     <a class="btn btn-outline-primary" href="{% url 'sla:profile_edit' p.pk %}">
-      <i class="bi bi-pencil me-1"></i>Edit Profile
+      {% icon 'pencil' 14 cls='me-1' %}Edit Profile
     </a>
     <form method="post" action="{% url 'sla:profile_active' p.pk %}" class="m-0">
       {% csrf_token %}
       {% if p.is_active %}
         <input type="hidden" name="active" value="0">
         <button class="btn btn-outline-secondary" data-confirm="Deactivate this SLA Profile?">
-          <i class="bi bi-pause-circle me-1"></i>Deactivate
+          {% icon 'pause-circle' 14 cls='me-1' %}Deactivate
         </button>
       {% else %}
         <input type="hidden" name="active" value="1">
         <button class="btn btn-outline-success">
-          <i class="bi bi-play-circle me-1"></i>Activate
+          {% icon 'play-circle' 14 cls='me-1' %}Activate
         </button>
       {% endif %}
     </form>
@@ -82,9 +82,9 @@
         <div class="text-body-secondary small fw-semibold text-uppercase mb-1">Target Scope</div>
         <div class="fw-semibold text-body">
           {% if p.site %}
-            <i class="bi bi-geo-alt me-1 text-danger"></i>Site: {{ p.site.code }} ({{ p.site.name }})
+            {% icon 'geo-alt' 14 cls='me-1 text-danger' %}Site: {{ p.site.code }} ({{ p.site.name }})
           {% else %}
-            <i class="bi bi-building me-1 text-primary"></i>All Sites (Organization-wide)
+            {% icon 'building' 14 cls='me-1 text-primary' %}All Sites (Organization-wide)
           {% endif %}
         </div>
         <div class="small text-body-secondary mt-1">
@@ -100,12 +100,12 @@
         <div class="text-body-secondary small fw-semibold text-uppercase mb-1">Operating Schedule</div>
         <div>
           {% if p.use_business_hours %}
-            <span class="badge bg-info-subtle text-info-emphasis"><i class="bi bi-clock me-1"></i>Business Hours</span>
+            <span class="badge bg-info-subtle text-info-emphasis">{% icon 'clock' 12 cls='me-1' %}Business Hours</span>
             <div class="small text-body-secondary mt-1">
               Calendar: <strong>{% if p.calendar %}{{ p.calendar.name }}{% elif p.site %}{{ p.site.name }}{% else %}Default Calendar{% endif %}</strong>
             </div>
           {% else %}
-            <span class="badge bg-secondary-subtle text-secondary"><i class="bi bi-clock-history me-1"></i>24/7 Schedule</span>
+            <span class="badge bg-secondary-subtle text-secondary">{% icon 'clock' 12 cls='me-1' %}24/7 Schedule</span>
             <div class="small text-body-secondary mt-1">Continuous elapsed time</div>
           {% endif %}
         </div>
@@ -115,7 +115,7 @@
         <div class="text-body-secondary small fw-semibold text-uppercase mb-1">Pause Rules</div>
         <div>
           {% if p.pause_states %}
-            <span class="badge bg-warning-subtle text-warning-emphasis"><i class="bi bi-pause-fill me-1"></i>On Hold</span>
+            <span class="badge bg-warning-subtle text-warning-emphasis">{% icon 'pause' 12 cls='me-1' %}On Hold</span>
             <div class="small text-body-secondary mt-1">
               Timers pause while on hold
             </div>
@@ -170,19 +170,19 @@
           <td>
             {% if t.priority == "CRITICAL" or t.priority == "URGENT" %}
               <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
-                <i class="bi bi-exclamation-octagon-fill me-1"></i>{{ t.priority }}
+                {% icon 'alert-octagon' 12 cls='me-1' %}{{ t.priority }}
               </span>
             {% elif t.priority == "HIGH" %}
               <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">
-                <i class="bi bi-exclamation-triangle-fill me-1"></i>{{ t.priority }}
+                {% icon 'alert-triangle' 12 cls='me-1' %}{{ t.priority }}
               </span>
             {% elif t.priority == "MEDIUM" %}
               <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
-                <i class="bi bi-info-circle-fill me-1"></i>{{ t.priority }}
+                {% icon 'info' 12 cls='me-1' %}{{ t.priority }}
               </span>
             {% else %}
               <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1">
-                <i class="bi bi-arrow-down-circle-fill me-1"></i>{{ t.priority }}
+                {% icon 'arrow-down-circle' 12 cls='me-1' %}{{ t.priority }}
               </span>
             {% endif %}
           </td>
@@ -212,12 +212,12 @@
                       data-response="{{ t.response_minutes }} minutes"
                       data-resolution="{{ t.resolution_minutes }} minutes"
                       data-warning="{{ t.warning_percent }}">
-                <i class="bi bi-pencil me-1"></i>Edit
+                {% icon 'pencil' 13 cls='me-1' %}Edit
               </button>
               <form method="post" action="{% url 'sla:target_remove' p.pk t.pk %}" class="m-0 d-inline">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-outline-danger py-1 px-2" data-confirm="Remove this target? Items with this priority will no longer be tracked.">
-                  <i class="bi bi-trash me-1"></i>Remove
+                  {% icon 'trash-2' 13 cls='me-1' %}Remove
                 </button>
               </form>
             </div>
@@ -226,7 +226,7 @@
         {% empty %}
         <tr>
           <td colspan="5" class="p-4 text-center text-body-secondary">
-            <i class="bi bi-clock-history fs-3 d-block mb-2 text-secondary"></i>
+            <div class="mb-2 text-secondary">{% icon 'clock' 26 %}</div>
             No targets defined yet. Add a target above for Critical/Urgent, High, Medium, or Low priority items.
           </td>
         </tr>
@@ -323,12 +323,12 @@
                       data-level="{{ r.level }}"
                       data-role="{{ r.notify_role_id|default:'' }}"
                       data-assignee="{% if r.notify_assignee %}1{% else %}0{% endif %}">
-                <i class="bi bi-pencil me-1"></i>Edit
+                {% icon 'pencil' 13 cls='me-1' %}Edit
               </button>
               <form method="post" action="{% url 'sla:rule_remove' p.pk r.pk %}" class="m-0 d-inline">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-outline-danger py-1 px-2" data-confirm="Remove this escalation rule?">
-                  <i class="bi bi-trash me-1"></i>Remove
+                  {% icon 'trash-2' 13 cls='me-1' %}Remove
                 </button>
               </form>
             </div>
@@ -337,7 +337,7 @@
         {% empty %}
         <tr>
           <td colspan="6" class="p-4 text-center text-body-secondary">
-            <i class="bi bi-bell-slash fs-3 d-block mb-2 text-secondary"></i>
+            <div class="mb-2 text-secondary">{% icon 'bell-off' 26 %}</div>
             No escalation rules configured: breaches will be recorded in the audit trail, but no automated notification emails/alerts will be sent.
           </td>
         </tr>
