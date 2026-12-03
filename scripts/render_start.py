@@ -23,8 +23,8 @@ CHILDREN = {
     "web": [PY, "-m", "gunicorn", "config.wsgi:application", "--bind", f"0.0.0.0:{PORT}", "--workers", "1",
             "--worker-class", "gthread", "--threads", "4", "--timeout", "60", "--graceful-timeout", "20",
             "--access-logfile", "-", "--forwarded-allow-ips", "*"],
-    "celery": [PY, "-m", "celery", "-A", "config", "worker", "-B", "--pool=solo", "--loglevel=info",
-               "--schedule", "/tmp/celerybeat-schedule"],
+    "celery": [PY, "-m", "celery", "-A", "config", "worker", "-B", "-Q", "default,integrations", "--pool=solo",
+               "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"],
 }
 
 procs: dict[str, subprocess.Popen] = {}

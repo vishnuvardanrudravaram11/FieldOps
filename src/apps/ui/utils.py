@@ -1,8 +1,6 @@
 """UI utilities and role/persona detectors."""
 from __future__ import annotations
 
-from unittest.mock import MagicMock, Mock
-
 TECHNICIAN_ROLE_KEYS = ("technician", "field_technician")
 
 
@@ -37,13 +35,6 @@ def is_client_membership(membership) -> bool:
     5. Pure client-only portal permissions.
     """
     if membership is None:
-        return False
-
-    if isinstance(membership, (Mock, MagicMock)):
-        if bool(membership.__dict__.get("is_client_mock") or membership.__dict__.get("_is_client")):
-            return True
-        if "portal_account" in membership.__dict__ and membership.__dict__["portal_account"] is not None:
-            return True
         return False
 
     # Staff / internal roles or explicit internal permissions are never pure client personas

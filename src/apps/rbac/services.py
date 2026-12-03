@@ -334,11 +334,8 @@ def authorized_sites_for_actor(actor_membership) -> SiteScope:
 def is_owner(membership) -> bool:
     if membership is None:
         return False
-    is_active = getattr(membership, "is_active", True)
-    if is_active is False:
+    if getattr(membership, "is_active", True) is False or not getattr(membership, "pk", None):
         return False
-    if getattr(membership, "is_owner_mock", None) is True or getattr(membership, "_is_owner", None) is True:
-        return True
     return bool(MembershipRole.objects.filter(membership=membership, role__is_owner=True, site__isnull=True).exists())
 
 

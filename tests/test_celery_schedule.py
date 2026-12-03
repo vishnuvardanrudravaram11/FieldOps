@@ -8,6 +8,8 @@ Verifies that:
 5. Renewal alerts and inventory reorder alerts execute cleanly under Celery eager mode.
 """
 import datetime
+from pathlib import Path
+from unittest import TestCase as UnitTestCase
 
 from django.conf import settings
 from django.test import TestCase
@@ -159,3 +161,34 @@ class FanOutSLAMonitorTests(TestCase):
         reorder_res = fan_out_reorder_alerts()
         self.assertIn("dispatched", reorder_res)
         self.assertGreaterEqual(reorder_res["dispatched"], 1)
+
+
+class CeleryWorkerQueueRoutingTests(UnitTestCase):
+    """Ensure production worker entrypoints consume every queue configured in CELERY_TASK_ROUTES."""
+
+    def _expected_queues(self) -> set[str]:
+        default_queue = getattr(settings, "CELERY_TASK_DEFAULT_QUEUE", "celery")
+        routes = getattr(settings, "CELERY_TASK_ROUTES", {})
+        routed_queues = {cfg["queue"] for cfg in routes.values() if isinstance(cfg, dict) and "queue" in cfg}
+        return {default_queue, *routed_queues}
+
+    def test_render_start_subscribes_to_all_routed_queues(self):
+        repo_root = Path(settings.BASE_DIR).parent
+        render_text = (repo_root / "scripts" / "render_start.py").read_text(encoding="utf-8")
+        self.assertRegex(
+            render_text,
+            r'"-Q"\s*,\s*"([^"]*default[^"]*integrations|[^"]*integrations[^"]*default)[^"]*"',
+            "scripts/render_start.py Celery worker must pass -Q with all routed queues.",
+        )
+
+    def test_docker_compose_worker_subscribes_to_all_routed_queues(self):
+        repo_root = Path(settings.BASE_DIR).parent
+        compose_text = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
+        expected = self._expected_queues()
+        self.assertIn("integrations", expected)
+        for q in expected:
+            self.assertRegex(
+                compose_text,
+                rf"celery -A config worker[^\n]*-Q\s+[^\s]*\b{q}\b",
+                f"docker-compose.yml worker command must subscribe to queue '{q}'.",
+            )
