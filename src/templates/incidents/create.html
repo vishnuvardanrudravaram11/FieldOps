@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% load ui_tags %}
 {% block title %}{{ title }} · FieldOps Nexus{% endblock %}
 
 {% block content %}
@@ -8,7 +9,7 @@
   <div class="col-lg-8">
     <section class="alert alert-warning border-warning shadow-sm mb-4 {% if not detected_duplicates %}d-none{% endif %}" id="duplicateAlert" role="status" aria-live="polite" aria-atomic="false">
       <div class="d-flex align-items-center mb-2">
-        <i class="bi bi-exclamation-triangle-fill fs-4 me-2 text-warning"></i>
+        {% icon 'alert-triangle' 20 cls='me-2 text-warning flex-shrink-0' %}
         <h2 class="h5 mb-0 fw-bold">Possible duplicate found</h2>
       </div>
       <p class="mb-3 text-secondary" id="duplicateSummary">
