@@ -7,6 +7,8 @@ from playwright.sync_api import Page
 
 def test_inventory_parts_catalog_and_creation(page: Page, base_url: str, login_as):
     """Admin creates a new part in catalog and views its detail page."""
+    import uuid
+    part_no = f"PRT-FLT-{uuid.uuid4().hex[:6].upper()}"
     login_as(page, "admin@apexindustrial.com", "Password123!")
 
     # Step 1: Open Parts Catalog
@@ -21,23 +23,21 @@ def test_inventory_parts_catalog_and_creation(page: Page, base_url: str, login_a
     assert res_new.status == 200
 
     # Fill form
-    page.fill("input[name='part_number']", "PRT-FLT-9000")
-    page.fill("input[name='name']", "High Efficiency Oil Filter 50um")
-    if page.locator("input[name='unit_of_measure']").is_visible():
-        page.fill("input[name='unit_of_measure']", "EA")
-    if page.locator("select[name='unit_of_measure']").is_visible():
-        page.locator("select[name='unit_of_measure']").select_option("EA")
+    page.fill("input[name='part_number']", part_no)
+    page.fill("input[name='name']", "High Efficiency Oil Filter")
+    if page.locator("input[name='unit']").is_visible():
+        page.fill("input[name='unit']", "1")
     if page.locator("textarea[name='description']").is_visible():
         page.fill("textarea[name='description']", "Replacement cartridge for chiller lubricating system.")
 
     # Submit
-    page.click("button.btn-primary")
+    page.click("main button[type='submit']")
     page.wait_for_load_state("networkidle")
 
     # Verifies redirect to detail
     assert "/app/inventory/parts/" in page.url
-    assert "PRT-FLT-9000" in page.content()
-    assert "High Efficiency Oil Filter 50um" in page.content()
+    assert part_no in page.content()
+    assert "High Efficiency Oil Filter" in page.content()
 
 
 def test_inventory_warehouses_lifecycle(page: Page, base_url: str, login_as):

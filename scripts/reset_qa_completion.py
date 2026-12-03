@@ -23,10 +23,10 @@ if env_path.exists():
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        os.environ[k.strip()] = v.strip()
+        os.environ.setdefault(k.strip(), v.strip())
 
 sys.path.insert(0, str(root / "src"))
-os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings.dev"
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 
 import django
 django.setup()
@@ -54,9 +54,25 @@ def reset_completion_work_order():
     ).order_by("created_at").first()
 
     if wo is None:
-        raise RuntimeError(
-            "No work order found assigned to lead.technician@apexindustrial.com. "
-            "Run seed_demo_data.py first."
+        from apps.assets.models import Asset
+        from apps.sites.models import Site
+        from apps.workorders import services as wo_services
+
+        site = Site.objects.filter(organization=org).first()
+        asset = Asset.objects.filter(organization=org).first()
+        if site is None:
+            raise RuntimeError("No site found in Apex Industrial org. Run seed_demo_data.py first.")
+        owner = Membership.objects.filter(organization=org, user__email="admin@apexindustrial.com").first() or tech_member
+        wo = wo_services.create_work_order(
+            org,
+            site=site,
+            asset=asset,
+            title="QA Chiller Inspection & Customer Signoff Verification",
+            description="Automated QA completion verification work order.",
+            work_type=WorkOrder.WorkType.CORRECTIVE,
+            priority=WorkOrder.Priority.HIGH,
+            actor=owner.user,
+            assigned_to=tech_member,
         )
 
     # Force to IN_PROGRESS and bypass checklist gating

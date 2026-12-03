@@ -1,6 +1,6 @@
 # Project source of truth (read this first, every session)
 
-The repository is the project's memory, not any chat. Before modifying any module read, in order: `docs/DEVELOPMENT_RULES.md`, this file, `docs/FIELDOPS_NEXUS_MASTER_BUSINESS_WORKFLOW.md`, `docs/DECISIONS.md`, `docs/MODULE_STATUS.md`, `docs/TRACEABILITY.md`, `docs/DOMAIN_MODEL.md`, `docs/DEVELOPMENT_RULES.md`, then only the relevant `docs/modules/Mxx_*.md` and blueprint files. Use `docs/PROJECT_MAP.md`, symbol search and targeted reads; do not load the whole repository.
+The repository is the project's memory, not any chat. Before modifying any module read, in order: `docs/DEVELOPMENT_RULES.md`, this file, `docs/FIELDOPS_NEXUS_MASTER_BUSINESS_WORKFLOW.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/REQUIREMENTS_TRACEABILITY_MATRIX.md`, `docs/DOMAIN_MODEL.md`, then only the relevant `docs/modules/Mxx_*.md` and blueprint files. Use symbol search and targeted reads; do not load the whole repository.
 
 ## 1. Source priority (Team Lead directive 2026-10-03, D-032)
 1. Explicit HPE PRD requirement
@@ -35,7 +35,7 @@ Business (problem, users, who creates/edits/approves/executes/closes, owned/cons
 If something is ambiguous do not guess: is it HPE? in the master doc? a Team Lead decision? a documented assumption? does an owner already exist? would it duplicate responsibility? If it materially affects architecture, security, data model, workflow, tenant isolation or irreversible behaviour: STOP AND ASK the Team Lead. Small reversible details: choose sensibly and record in DECISIONS.md.
 
 ## 5b. Keeping documentation synchronized
-When a major decision changes update DECISIONS.md, MODULE_STATUS.md, TRACEABILITY.md, DOMAIN_MODEL.md, the master workflow and the module file. Never leave the repository describing an old architecture.
+When a major decision changes update `docs/DECISIONS.md`, `docs/REQUIREMENTS_TRACEABILITY_MATRIX.md`, `docs/ARCHITECTURE.md`, `docs/DOMAIN_MODEL.md`, the master workflow and the module file. Never leave the repository describing an old architecture.
 
 ## 8. Open documentation conflicts (need Team Lead decision; not resolved by an agent)
 - **C-1 Test database. TEAM LEAD DECISION 2026-10-03 (chat): browser acceptance for Phase 1 may and should run against Supabase (schema `fieldops`, persistent QA data); pytest and fresh-DB migration tests stay on local Docker Postgres. Directive Part 32 is superseded for this purpose; docs/DEVELOPMENT_RULES.md rule 8 still forbids pytest against Supabase.** Original conflict: The master directive (Part 32) says: never use a shared remote production database as the test database; use a dedicated local/QA PostgreSQL. A later explicit Team Lead instruction (D-031, 2026-10-03) says persistent test organizations/data and each phase's migrations live in the Supabase `fieldops` schema, with local PostgreSQL only for pytest/fresh-DB tests. the rule that tests never use Supabase also says tests never point at Supabase. Current practice follows D-031 for browser/acceptance data and keeps pytest on local Docker Postgres. CLARIFICATION REQUIRED: confirm whether browser acceptance may run against Supabase, or restore local/QA only.

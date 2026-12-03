@@ -63,12 +63,12 @@ def test_logout_invalidates_session(page: Page, base_url: str, login_as):
     """Verify logging out clears session and prevents accessing /app/."""
     login_as(page, "admin@apexindustrial.com", "Password123!")
 
-    # Perform logout via POST (Django 5 requires POST for logout)
-    # Open user menu and click Sign out form
+    # Perform logout via UI user menu dropdown (Django 5 requires POST for logout)
     page.goto(f"{base_url}/app/")
     page.wait_for_load_state("networkidle")
-    # Click Sign out button in dropdown or submit the logout form directly
-    page.evaluate("document.querySelector('form[action=\"/accounts/logout/\"]').submit()")
+    page.locator(".fx-topbar .dropdown button.dropdown-toggle").click()
+    with page.expect_navigation():
+        page.locator("#fx-logout-btn").click()
     page.wait_for_load_state("networkidle")
 
     # Confirm attempt to access /app/ redirects to login

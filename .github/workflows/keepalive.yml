@@ -13,9 +13,12 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Ping liveness endpoint
+        env:
+          RENDER_HEALTH_URL: ${{ vars.RENDER_HEALTH_URL }}
         run: |
+          url="${RENDER_HEALTH_URL:-https://fieldops-vpd-nb4u.onrender.com/health/live/}"
           for i in 1 2 3; do
-            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 https://fieldops-nexus-web.onrender.com/health/live/ || true)
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "$url" || true)
             echo "attempt $i -> HTTP $code"
             [ "$code" = "200" ] && exit 0
             sleep 20

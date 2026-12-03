@@ -79,7 +79,7 @@ def test_work_order_plan_action_ui(page: Page, base_url: str, login_as):
     plan_link.click()
     page.wait_for_load_state("networkidle")
     assert "/plan/" in page.url
-    expect(page.locator("button[type='submit']")).to_be_visible()
+    expect(page.locator("main button[type='submit']").first).to_be_visible()
 
 
 def test_work_order_my_jobs_view(page: Page, base_url: str, login_as):

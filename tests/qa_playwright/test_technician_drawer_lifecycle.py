@@ -3,9 +3,16 @@ from playwright.sync_api import Page, expect
 
 def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
     login_as(page, "technician@demo.local", "FieldOps-Dev-2026!")
-    page.goto(f"{base_url}/app/workspace/jobs/321e78d3-6c54-4893-88b3-87a79436c5fa/")
+    page.goto(f"{base_url}/app/workspace/")
     page.wait_for_load_state("networkidle")
 
+    job_link = page.locator("main a[href^='/app/workspace/jobs/']").first
+    expect(job_link).to_be_visible()
+    job_href = job_link.get_attribute("href")
+    page.goto(f"{base_url}{job_href}")
+    page.wait_for_load_state("networkidle")
+
+    job_h1_text = (page.locator("#main h1").first.inner_text() or "").strip()
     drawer_btn = page.locator("button:has-text('Execution Drawer')")
     expect(drawer_btn).to_be_visible()
 
@@ -76,7 +83,7 @@ def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
     print("State after 2nd click:", state3)
     assert "show" in state3["outerClasses"]
     assert state3["backdrop"] is True
-    assert "Generator Standby" in state3["innerTitle"]
+    assert state3["innerTitle"] and state3["innerTitle"].strip() in job_h1_text
 
     # Close again
     print("Closing 2nd time...")
@@ -100,7 +107,7 @@ def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
     print("State after 3rd click:", state4)
     assert "show" in state4["outerClasses"]
     assert state4["backdrop"] is True
-    assert "Generator Standby" in state4["innerTitle"]
+    assert state4["innerTitle"] and state4["innerTitle"].strip() in job_h1_text
     # Fourth: Close by clicking outside (backdrop)
     print("Closing 3rd time by clicking outside (backdrop)...")
     page.mouse.click(100, 100)
@@ -123,7 +130,7 @@ def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
     print("State after 4th click:", state5)
     assert "show" in state5["outerClasses"]
     assert state5["backdrop"] is True
-    assert "Generator Standby" in state5["innerTitle"]
+    assert state5["innerTitle"] and state5["innerTitle"].strip() in job_h1_text
 
     # Fifth: Test submitting an action inside the drawer (Log Travel)
     print("\n--- TESTING ACTION INSIDE DRAWER (Log Travel) ---")
@@ -136,7 +143,7 @@ def test_drawer_repeat_clicks(page: Page, base_url: str, login_as):
 
     # Close after action
     print("Closing after drawer action...")
-    page.locator("#technicianExecutionDrawer .btn-close").click()
+    page.locator("#technicianExecutionDrawer .btn-close[data-bs-dismiss='offcanvas']").click()
     page.wait_for_timeout(1000)
 
     # Reopen after drawer action
