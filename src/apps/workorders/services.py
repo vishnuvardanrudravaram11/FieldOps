@@ -1089,7 +1089,8 @@ def review_work_order(wo, *, membership, actor, approved, notes="", expected_ver
     wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
     notes = (notes or "").strip()
     if wo.status != WorkOrder.Status.SUPERVISOR_REVIEW:
-        raise InvalidTransition("Only work orders awaiting supervisor review can be reviewed.")
+        verb = "closed" if approved else "reviewed"
+        raise InvalidTransition(f"Only work orders awaiting supervisor review can be {verb}.")
     if approved and require_comment and not notes:
         raise ValidationFailed("A closure comment is required.", code="closure_comment_required")
     if not approved and not notes:

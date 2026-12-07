@@ -293,7 +293,9 @@ class InspectionViewSet(TenantAPIMixin, viewsets.ViewSet):
     pagination_class = StandardPagination
     # reads are self-scoping: the selector returns only inspections the caller may see (404 otherwise)
     permission_map = {
-        "list": MEMBER_ONLY, "retrieve": MEMBER_ONLY, "create": "inspection.execute",
+        "list": ("inspection.view", "inspection.execute"),
+        "retrieve": ("inspection.view", "inspection.execute"),
+        "create": "inspection.execute",
         "responses": MEMBER_ONLY, "complete": MEMBER_ONLY, "findings:get": MEMBER_ONLY,
         "findings:post": MEMBER_ONLY, "evidence:get": MEMBER_ONLY, "evidence:post": MEMBER_ONLY,
         "requirements": MEMBER_ONLY,

@@ -1,6 +1,7 @@
 """Organization + membership lifecycle (service layer: validation, transactions, audit)."""
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 import zoneinfo
@@ -19,7 +20,52 @@ from apps.rbac.models import Role
 from .models import Membership, Organization
 
 User = get_user_model()
+_logger = logging.getLogger(__name__)
 _ORG_FIELDS = ["name", "legal_name", "timezone", "country", "contact_email", "contact_phone", "address"]
+
+
+def _sync_client_portal_account(org, membership: Membership, assignments: list, full_name: str = "") -> None:
+    """Provision/enable PortalAccount for client memberships and bulk-grant active assets in scope."""
+    try:
+        with transaction.atomic():
+            from apps.assets.models import Asset
+            from apps.portal.models import PortalAccount, PortalAssetGrant
+
+            portal_acc, _ = PortalAccount.objects.unscoped().get_or_create(
+                organization=org,
+                membership=membership,
+                defaults={
+                    "company_name": full_name or membership.user.full_name or org.name,
+                    "is_enabled": True,
+                    "auto_grant_assets": True,
+                },
+            )
+            if not portal_acc.auto_grant_assets:
+                portal_acc.auto_grant_assets = True
+                portal_acc.save(update_fields=["auto_grant_assets", "updated_at"])
+
+            assets_qs = Asset.objects.for_organization(org).exclude(status__in=["RETIRED", "DISPOSED"])
+            site_ids = [s.pk for _, s in assignments if s is not None]
+            if site_ids:
+                assets_qs = assets_qs.filter(site_id__in=site_ids)
+
+            target_ids = list(assets_qs.values_list("id", flat=True))
+            if not target_ids:
+                return
+            existing_ids = set(
+                PortalAssetGrant.objects.unscoped()
+                .filter(portal_account=portal_acc, asset_id__in=target_ids)
+                .values_list("asset_id", flat=True)
+            )
+            missing_grants = [
+                PortalAssetGrant(organization=org, portal_account=portal_acc, asset_id=aid)
+                for aid in target_ids
+                if aid not in existing_ids
+            ]
+            if missing_grants:
+                PortalAssetGrant.objects.bulk_create(missing_grants, batch_size=500, ignore_conflicts=True)
+    except Exception:
+        _logger.warning("Failed syncing client portal grants for membership %s", membership.pk, exc_info=True)
 
 
 def _check_email(email: str) -> str:
@@ -397,36 +443,9 @@ def _invite(org, *, email, full_name, roles, invited_by, request=None, system=Fa
                  after={"email": user.email, "status": status, "roles": sorted(rbac._describe(r, st) for r, st in assignments),
                         "new_account": created_user}, request=request)
 
-    try:
-        with transaction.atomic():
-            from apps.portal.models import PortalAccount, PortalAssetGrant
-            from apps.ui.utils import is_client_membership
-            if is_client_membership(membership) or any(getattr(r, "system_key", None) == "client_requester" for r in roles):
-                portal_acc, _ = PortalAccount.objects.unscoped().get_or_create(
-                    organization=org,
-                    membership=membership,
-                    defaults={
-                        "company_name": full_name or org.name,
-                        "is_enabled": True,
-                        "auto_grant_assets": True,
-                    },
-                )
-                if not portal_acc.auto_grant_assets:
-                    portal_acc.auto_grant_assets = True
-                    portal_acc.save(update_fields=["auto_grant_assets", "updated_at"])
-                from apps.assets.models import Asset
-                assets_qs = Asset.objects.for_organization(org).exclude(status__in=["RETIRED", "DISPOSED"])
-                site_ids = [s.pk for _, s in assignments if s is not None]
-                if site_ids:
-                    assets_qs = assets_qs.filter(site_id__in=site_ids)
-                for asset in assets_qs:
-                    PortalAssetGrant.objects.unscoped().get_or_create(
-                        organization=org,
-                        portal_account=portal_acc,
-                        asset=asset,
-                    )
-    except Exception:
-        pass
+    from apps.ui.utils import is_client_membership
+    if is_client_membership(membership) or any(getattr(r, "system_key", None) == "client_requester" for r in roles):
+        _sync_client_portal_account(org, membership, assignments, full_name=full_name)
 
     if not is_direct:
         accounts.queue_invitation_email(user, org, membership, new_account=created_user)
@@ -502,36 +521,9 @@ def update_member(membership: Membership, *, actor, full_name=None, job_title=No
         if not resolved:
             raise ValidationFailed("Assign at least one valid role.", code="invalid_roles")
         rbac.set_membership_assignments(membership, resolved, actor=actor, request=request)
-        try:
-            with transaction.atomic():
-                from apps.portal.models import PortalAccount, PortalAssetGrant
-                from apps.ui.utils import is_client_membership
-                if is_client_membership(membership):
-                    portal_acc, _ = PortalAccount.objects.unscoped().get_or_create(
-                        organization=membership.organization,
-                        membership=membership,
-                        defaults={
-                            "company_name": membership.user.full_name or membership.organization.name,
-                            "is_enabled": True,
-                            "auto_grant_assets": True,
-                        },
-                    )
-                    if not portal_acc.auto_grant_assets:
-                        portal_acc.auto_grant_assets = True
-                        portal_acc.save(update_fields=["auto_grant_assets", "updated_at"])
-                    from apps.assets.models import Asset
-                    assets_qs = Asset.objects.for_organization(membership.organization).exclude(status__in=["RETIRED", "DISPOSED"])
-                    site_ids = [s.pk for _, s in resolved if s is not None]
-                    if site_ids:
-                        assets_qs = assets_qs.filter(site_id__in=site_ids)
-                    for asset in assets_qs:
-                        PortalAssetGrant.objects.unscoped().get_or_create(
-                            organization=membership.organization,
-                            portal_account=portal_acc,
-                            asset=asset,
-                        )
-        except Exception:
-            pass
+        from apps.ui.utils import is_client_membership
+        if is_client_membership(membership):
+            _sync_client_portal_account(membership.organization, membership, resolved)
     after = {"full_name": user.full_name, "job_title": membership.job_title}
     if before != after:
         audit.record("user.updated", actor=actor, organization=membership.organization, target=membership,

@@ -158,9 +158,15 @@ def pm_compliance_ratio(
         qs = qs.filter(schedule__plan_id=parsed_plan) if parsed_plan else qs.none()
 
     sd = _parse_date(start_date)
+    ed = _parse_date(end_date)
+    if sd and ed and sd > ed:
+        raise ValidationFailed(
+            "start_date cannot be after end_date.",
+            code="invalid_date_range",
+            details={"start_date": ["start_date must be on or before end_date."]},
+        )
     if sd:
         qs = qs.filter(Q(due_date__gte=sd) | Q(due_date__isnull=True, created_at__date__gte=sd))
-    ed = _parse_date(end_date)
     if ed:
         qs = qs.filter(Q(due_date__lte=ed) | Q(due_date__isnull=True, created_at__date__lte=ed))
 

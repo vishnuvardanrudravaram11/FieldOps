@@ -8,7 +8,8 @@ REPO_ROOT = Path(settings.BASE_DIR).parent
 def test_keepalive_workflow_uses_active_render_health_url():
     keepalive = (REPO_ROOT / ".github" / "workflows" / "keepalive.yml").read_text(encoding="utf-8")
     assert "fieldops-nexus-web.onrender.com" not in keepalive
-    assert "https://fieldops-vpd-nb4u.onrender.com/health/live/" in keepalive
+    assert "fieldops-vpd-nb4u.onrender.com" not in keepalive
+    assert "https://fieldops-4rja.onrender.com/health/live/" in keepalive
 
 
 def test_deployment_and_source_docs_have_no_dead_file_references():
@@ -16,6 +17,8 @@ def test_deployment_and_source_docs_have_no_dead_file_references():
     source_of_truth = (REPO_ROOT / "docs" / "PROJECT_SOURCE_OF_TRUTH.md").read_text(encoding="utf-8")
 
     assert "fieldops-nexus-web.onrender.com" not in deployment
+    assert "fieldops-vpd-nb4u.onrender.com" not in deployment
+    assert "https://fieldops-4rja.onrender.com" in deployment
     for dead_ref in (
         "scripts/smoke_stack.py",
         "PHASE_0_MANUAL_TEST.md",
