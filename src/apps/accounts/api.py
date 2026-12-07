@@ -11,7 +11,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from apps.core.net import client_ip
 from apps.tenancy import selectors
 
-from .jwt_revocation import revoke_token_jti, revoke_user_tokens
+from .jwt_revocation import revoke_token_jti
 
 _FALLBACK_THROTTLE_CACHE = LocMemCache("fieldops-throttle-fallback", {})
 
@@ -224,12 +224,11 @@ class LogoutView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user_id = None
+        # Blacklist the refresh token and revoke ONLY the caller's session access token JTI (preserve concurrent sessions)
         if refresh_token:
             try:
                 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
                 token = RefreshToken(refresh_token)
-                user_id = token.payload.get("user_id")
                 token.blacklist()
             except TokenError as exc:
                 return Response(
@@ -242,19 +241,11 @@ class LogoutView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Revoke access token JTI if present in request.auth
-        if hasattr(request, "auth") and isinstance(request.auth, dict):
-            jti = request.auth.get("jti")
+        auth_token = getattr(request, "auth", None)
+        if auth_token is not None and hasattr(auth_token, "get"):
+            jti = auth_token.get("jti")
             if jti:
-                revoke_token_jti(jti)
-            if not user_id:
-                user_id = request.auth.get("user_id")
-
-        if not user_id and getattr(request.user, "is_authenticated", False):
-            user_id = str(request.user.pk)
-
-        if user_id:
-            revoke_user_tokens(str(user_id))
+                revoke_token_jti(str(jti))
 
         return Response({"message": "Logged out successfully."}, status=status.HTTP_200_OK)
 

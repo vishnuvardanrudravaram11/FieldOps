@@ -1,6 +1,8 @@
 import datetime
 from decimal import Decimal
 
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .models import Shift, TechnicianProfile, TravelLog, WorkNote
@@ -330,7 +332,8 @@ class ShiftSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
-    def get_duration_hours(self, obj):
+    @extend_schema_field(OpenApiTypes.FLOAT)
+    def get_duration_hours(self, obj) -> float:
         val = getattr(obj, "duration_hours", None)
         if val is not None:
             return float(val) if isinstance(val, Decimal) else val
@@ -344,7 +347,7 @@ class ShiftSerializer(serializers.ModelSerializer):
             return round(diff, 2)
         return 8.0
 
-    def get_notes(self, obj):
+    def get_notes(self, obj) -> str:
         return getattr(obj, "notes", "") or ""
 
 

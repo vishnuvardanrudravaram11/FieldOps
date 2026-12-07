@@ -1,6 +1,6 @@
 from django.urls import include, path, re_path
 from django.views.generic import RedirectView
-from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
+from drf_spectacular.views import SpectacularRedocView, SpectacularSwaggerView
 from rest_framework.routers import SimpleRouter
 
 from apps.assets.api_views import (
@@ -22,7 +22,7 @@ from apps.contracts.api_views import (
     ProviderViewSet,
 )
 from apps.core import health
-from apps.core.api_views import IntegrationEventViewSet, WebhookEndpointViewSet
+from apps.core.api_views import CachedSpectacularAPIView, IntegrationEventViewSet, WebhookEndpointViewSet
 from apps.identification.api_views import IdentifierViewSet
 from apps.incidents.api_views import ServiceRequestViewSet
 from apps.inventory.api_views import (
@@ -153,7 +153,7 @@ api_v1 = [
     re_path(r"^health/live/?$", health.HealthLiveAPIView.as_view(), name="api_health_live"),
     re_path(r"^health/ready/?$", health.HealthReadyAPIView.as_view(), name="api_health_ready"),
     re_path(r"^sla-metrics/?$", SLAMetricsView.as_view(), name="sla-metrics"),
-    path("schema/", SpectacularAPIView.as_view(throttle_classes=[]), name="schema"),
+    path("schema/", CachedSpectacularAPIView.as_view(throttle_classes=[]), name="schema"),
     path("schema", RedirectView.as_view(url="/api/v1/schema/", permanent=False)),
     path("docs/", SpectacularSwaggerView.as_view(url_name="schema", throttle_classes=[]), name="docs"),
     path("docs", RedirectView.as_view(url="/api/v1/docs/", permanent=False)),

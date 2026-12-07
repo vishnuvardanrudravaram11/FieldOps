@@ -778,16 +778,18 @@ class JobAssetVerifyAPIView(TenantAPIMixin, APIView):
             scanned_asset = Asset.objects.for_organization(request.organization).filter(
                 asset_tag__iexact=asset_tag
             ).first()
-            if not scanned_asset and wo.asset:
-                scanned_asset = wo.asset
-            elif not scanned_asset:
+            if not scanned_asset:
                 return Response({
                     "verified": False,
                     "matched": False,
                     "error": f"No asset found with tag '{asset_tag}'.",
                 }, status=status.HTTP_404_NOT_FOUND)
         else:
-            scanned_asset = wo.asset
+            return Response({
+                "verified": False,
+                "matched": False,
+                "error": "Provide a QR/barcode token or an asset_tag.",
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         if not wo.asset_id:
             return Response({

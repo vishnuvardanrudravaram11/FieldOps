@@ -121,7 +121,7 @@ class PlatformUserCreateSerializer(serializers.Serializer):
     last_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
     password = serializers.CharField(max_length=128, required=False, allow_blank=True)
-    role = serializers.CharField(max_length=50, required=False, default="super_admin")
+    role = serializers.CharField(max_length=50, required=True, allow_blank=False)
     job_title = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
 class PlatformOrganizationViewSet(PlatformAPIMixin, viewsets.ViewSet):
@@ -202,30 +202,34 @@ class PlatformOrganizationViewSet(PlatformAPIMixin, viewsets.ViewSet):
         org = self._get_org(pk)
         ser = PlatformUserCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        d = ser.validated_data
-        full_name = (d.get("full_name") or f"{d.get('first_name', '')} {d.get('last_name', '')}".strip())[:150]
-        role_ids = _resolve_role_ids(org, d.get("role", "super_admin"))
-        raw_password = d.get("password") or None
-        m = services.invite_member(
-            org,
-            email=d["email"],
-            full_name=full_name,
-            role_ids=role_ids,
-            actor=request.user,
-            request=request,
-            password=raw_password,
-        )
-        u = m.user
-        update_fields = []
-        if d.get("phone"):
-            u.phone = d["phone"]
-            update_fields.append("phone")
-        if d.get("role", "").lower() in ("admin", "super_admin", "owner") and not u.is_staff:
-            u.is_staff = True
-            update_fields.append("is_staff")
-        if update_fields:
-            u.save(update_fields=update_fields)
-        return Response(MemberSerializer(m).data, status=status.HTTP_201_CREATED)
+        return _provision_platform_user(org, ser.validated_data, request)
+
+
+def _provision_platform_user(org, d: dict, request) -> Response:
+    """Create or invite a tenant member with an explicit role from a validated platform user payload."""
+    full_name = (d.get("full_name") or f"{d.get('first_name', '')} {d.get('last_name', '')}".strip())[:150]
+    role_ids = _resolve_role_ids(org, d["role"])
+    raw_password = d.get("password") or None
+    m = services.invite_member(
+        org,
+        email=d["email"],
+        full_name=full_name,
+        role_ids=role_ids,
+        actor=request.user,
+        request=request,
+        password=raw_password,
+    )
+    u = m.user
+    update_fields = []
+    if d.get("phone"):
+        u.phone = d["phone"]
+        update_fields.append("phone")
+    if d["role"].strip().lower() in ("admin", "super_admin", "owner", "owner/superadmin") and not u.is_staff:
+        u.is_staff = True
+        update_fields.append("is_staff")
+    if update_fields:
+        u.save(update_fields=update_fields)
+    return Response(MemberSerializer(m).data, status=status.HTTP_201_CREATED)
 
 
 class PlatformUserViewSet(PlatformAPIMixin, viewsets.ViewSet):
@@ -246,30 +250,7 @@ class PlatformUserViewSet(PlatformAPIMixin, viewsets.ViewSet):
         org = get_object_or_404(Organization, pk=org_uuid)
         ser = PlatformUserCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        d = ser.validated_data
-        full_name = (d.get("full_name") or f"{d.get('first_name', '')} {d.get('last_name', '')}".strip())[:150]
-        role_ids = _resolve_role_ids(org, d.get("role", "super_admin"))
-        raw_password = d.get("password") or None
-        m = services.invite_member(
-            org,
-            email=d["email"],
-            full_name=full_name,
-            role_ids=role_ids,
-            actor=request.user,
-            request=request,
-            password=raw_password,
-        )
-        u = m.user
-        update_fields = []
-        if d.get("phone"):
-            u.phone = d["phone"]
-            update_fields.append("phone")
-        if d.get("role", "").lower() in ("admin", "super_admin", "owner") and not u.is_staff:
-            u.is_staff = True
-            update_fields.append("is_staff")
-        if update_fields:
-            u.save(update_fields=update_fields)
-        return Response(MemberSerializer(m).data, status=status.HTTP_201_CREATED)
+        return _provision_platform_user(org, ser.validated_data, request)
 
 
 class MemberSerializer(serializers.ModelSerializer):

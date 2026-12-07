@@ -1,7 +1,15 @@
+import hashlib
+import threading
+import time
 import uuid
 
+from django.conf import settings
+from django.core.cache import cache
 from django.db import IntegrityError
+from django.http import HttpResponse
+from django.utils.cache import patch_vary_headers
 from drf_spectacular.utils import extend_schema
+from drf_spectacular.views import SCHEMA_KWARGS, SpectacularAPIView
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -148,3 +156,113 @@ class WebhookEndpointViewSet(
         if obj is None:
             raise NotFound("Webhook endpoint not found.")
         return obj
+
+
+_SCHEMA_CACHE_TTL_SECONDS = 3600
+_SCHEMA_CACHE_MAX_ENTRIES = 16
+_SCHEMA_CACHE_LOCK = threading.Lock()
+# Process-local backup cache keeps /api/v1/schema/ fast without waiting on remote cache or Redis outages.
+_LOCAL_SCHEMA_CACHE: dict[str, tuple[float, bytes, str, str]] = {}
+
+
+def clear_cached_schema() -> None:
+    """Clear the process-local OpenAPI schema cache (intended for tests)."""
+    with _SCHEMA_CACHE_LOCK:
+        _LOCAL_SCHEMA_CACHE.clear()
+
+
+class CachedSpectacularAPIView(SpectacularAPIView):
+    """Cache rendered OpenAPI schema responses in Django cache with an outage-safe in-memory fallback."""
+
+    def _schema_cache_key(self, request, renderer) -> str:
+        lang = (request.GET.get("lang") or "") if settings.USE_I18N else ""
+        version = str(self.api_version or getattr(request, "version", None) or self._get_version_parameter(request) or "")
+        urlconf_key = repr(self.urlconf) if self.urlconf is not None else getattr(settings, "ROOT_URLCONF", "")
+        parts = (
+            type(renderer).__qualname__,
+            getattr(renderer, "media_type", ""),
+            getattr(renderer, "format", ""),
+            lang,
+            version,
+            urlconf_key,
+            str(settings.SPECTACULAR_SETTINGS.get("VERSION", "")),
+        )
+        digest = hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
+        return f"fieldops:openapi_schema:{digest}"
+
+    @staticmethod
+    def _build_cached_http_response(body: bytes, content_type: str, disposition: str) -> HttpResponse:
+        resp = HttpResponse(body, content_type=content_type)
+        if disposition:
+            resp["Content-Disposition"] = disposition
+        patch_vary_headers(resp, ("Accept",))
+        return resp
+
+    @extend_schema(**SCHEMA_KWARGS)
+    def get(self, request, *args, **kwargs):
+        if not self.serve_public or self.patterns is not None or self.custom_settings is not None:
+            return super().get(request, *args, **kwargs)
+
+        renderer = getattr(request, "accepted_renderer", None)
+        if renderer is None:
+            renderer, _ = self.perform_content_negotiation(request, force=True)
+
+        cache_key = self._schema_cache_key(request, renderer)
+        now = time.monotonic()
+
+        cached_local = _LOCAL_SCHEMA_CACHE.get(cache_key)
+        if cached_local and cached_local[0] > now:
+            _, body, content_type, disposition = cached_local
+            return self._build_cached_http_response(body, content_type, disposition)
+
+        try:
+            cached_remote = cache.get(cache_key)
+        except Exception:
+            cached_remote = None
+
+        if isinstance(cached_remote, tuple) and len(cached_remote) == 3:
+            body, content_type, disposition = cached_remote
+            with _SCHEMA_CACHE_LOCK:
+                if len(_LOCAL_SCHEMA_CACHE) >= _SCHEMA_CACHE_MAX_ENTRIES:
+                    _LOCAL_SCHEMA_CACHE.clear()
+                _LOCAL_SCHEMA_CACHE[cache_key] = (
+                    time.monotonic() + _SCHEMA_CACHE_TTL_SECONDS,
+                    body,
+                    content_type,
+                    disposition,
+                )
+            return self._build_cached_http_response(body, content_type, disposition)
+
+        with _SCHEMA_CACHE_LOCK:
+            cached_local = _LOCAL_SCHEMA_CACHE.get(cache_key)
+            if cached_local and cached_local[0] > time.monotonic():
+                _, body, content_type, disposition = cached_local
+                return self._build_cached_http_response(body, content_type, disposition)
+
+            response = super().get(request, *args, **kwargs)
+            if response.status_code != 200:
+                return response
+
+            response.accepted_renderer = renderer
+            response.accepted_media_type = getattr(request, "accepted_media_type", None) or renderer.media_type
+            response.renderer_context = self.get_renderer_context()
+            response.render()
+
+            body = bytes(response.content)
+            content_type = response.headers.get("Content-Type", renderer.media_type)
+            disposition = response.headers.get("Content-Disposition", "")
+            if len(_LOCAL_SCHEMA_CACHE) >= _SCHEMA_CACHE_MAX_ENTRIES:
+                _LOCAL_SCHEMA_CACHE.clear()
+            _LOCAL_SCHEMA_CACHE[cache_key] = (
+                time.monotonic() + _SCHEMA_CACHE_TTL_SECONDS,
+                body,
+                content_type,
+                disposition,
+            )
+
+        try:
+            cache.set(cache_key, (body, content_type, disposition), timeout=_SCHEMA_CACHE_TTL_SECONDS)
+        except Exception:
+            pass
+
+        return self._build_cached_http_response(body, content_type, disposition)

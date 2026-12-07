@@ -29,6 +29,7 @@ ALLOWED_HOSTS = [
     "fieldops.onrender.com",
     "fieldops-qry5.onrender.com",
     "fieldops-vpd-nb4u.onrender.com",
+    "fieldops-4rja.onrender.com",
 ]
 AXES_ENABLED = True
 RATE_LIMITING_ENABLED = True

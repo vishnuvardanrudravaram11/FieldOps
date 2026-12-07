@@ -55,31 +55,36 @@ def test_bug_005_login_with_csrf_enforcement_and_logged_out_redirect():
     assert post_resp.url == "/app/work-orders/"
 
 
-def test_bug_005_login_with_staging_origin_onrender():
-    """Verify CSRF verification succeeds for all .onrender.com origins (e.g. fieldops-vpd-nb4u.onrender.com)."""
-    User.objects.create_user(email="staging.user@nexus.test", password="SecurePassword@123")
+@pytest.mark.parametrize(
+    "host",
+    ["fieldops-vpd-nb4u.onrender.com", "fieldops-4rja.onrender.com"],
+)
+def test_bug_005_login_with_staging_origin_onrender(host):
+    """Verify CSRF verification succeeds for .onrender.com deployment hosts."""
+    User.objects.create_user(email=f"staging.{host.split('.')[0]}@nexus.test", password="SecurePassword@123")
 
     client = Client(enforce_csrf_checks=True)
 
     url = "/accounts/login/"
-    get_resp = client.get(url, HTTP_HOST="fieldops-vpd-nb4u.onrender.com")
+    get_resp = client.get(url, HTTP_HOST=host)
     assert get_resp.status_code == 200
 
     html = get_resp.content.decode()
     match = re.search(r'name=["\']csrfmiddlewaretoken["\']\s+value=["\']([^"\']+)["\']', html)
+    assert match is not None
     csrf_token = match.group(1)
 
     post_resp = client.post(
         url,
         {
-            "username": "staging.user@nexus.test",
+            "username": f"staging.{host.split('.')[0]}@nexus.test",
             "password": "SecurePassword@123",
             "csrfmiddlewaretoken": csrf_token,
             "next": "/app/",
         },
-        HTTP_HOST="fieldops-vpd-nb4u.onrender.com",
-        HTTP_REFERER="https://fieldops-vpd-nb4u.onrender.com/accounts/login/",
-        HTTP_ORIGIN="https://fieldops-vpd-nb4u.onrender.com",
+        HTTP_HOST=host,
+        HTTP_REFERER=f"https://{host}/accounts/login/",
+        HTTP_ORIGIN=f"https://{host}",
     )
 
     assert post_resp.status_code == 302, f"Expected 302 redirect on login, got {post_resp.status_code}"

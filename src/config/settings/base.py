@@ -47,7 +47,7 @@ def database_from_url(url: str) -> dict:
 SECRET_KEY = env("DJANGO_SECRET_KEY", required=True)
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
-for _host in (".onrender.com", "fieldops.onrender.com", "fieldops-qry5.onrender.com", "fieldops-vpd-nb4u.onrender.com"):
+for _host in (".onrender.com", "fieldops.onrender.com", "fieldops-qry5.onrender.com", "fieldops-vpd-nb4u.onrender.com", "fieldops-4rja.onrender.com"):
     if _host not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(_host)
 
@@ -57,6 +57,7 @@ for _origin in (
     "https://fieldops.onrender.com",
     "https://fieldops-qry5.onrender.com",
     "https://fieldops-vpd-nb4u.onrender.com",
+    "https://fieldops-4rja.onrender.com",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
 ):

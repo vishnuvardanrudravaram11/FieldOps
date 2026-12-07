@@ -419,7 +419,9 @@ def set_agreement_active(agreement, active: bool, *, reason="", actor, request=N
     agreement = CoverageAgreement.objects.select_for_update(of=("self",)).select_related("provider").get(
         pk=agreement.pk)
     if agreement.is_active == active:
-        return agreement
+        if active:
+            raise Conflict("Coverage agreement is already active.", code="already_active")
+        raise Conflict("Coverage agreement is already inactive.", code="already_inactive")
     if active:
         ids = list(agreement.covered_assets.values_list("asset_id", flat=True))
         _lock_assets(agreement.organization, ids)
