@@ -499,7 +499,7 @@ class WorkOrderPartViewSet(TenantAPIMixin, viewsets.ViewSet):
     permission_map = {
         "list": ("inventory.view", "work_order.view", "work_order.view_assigned"),
         "retrieve": ("inventory.view", "work_order.view", "work_order.view_assigned"),
-        "create": ("inventory.request", "inventory.view"),
+        "create": "inventory.request",
         "reserve": "inventory.reserve", "release": "inventory.reserve", "issue": "inventory.issue",
         "consume": "inventory.consume", "return_stock": "inventory.return", "reconcile": "inventory.reconcile",
         "cancel": ("inventory.reconcile", "inventory.request"), "movements": "inventory.view",
