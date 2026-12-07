@@ -264,7 +264,8 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
     pagination_class = StandardPagination
     permission_map = {
         "list": ("incident.view", "incident.view_assigned", "incident.report_owned"), "retrieve": "incident.view_assigned", "create": "incident.create",
-        "partial_update": "incident.update", "transition": "incident.view_assigned",
+        "partial_update": "incident.update",
+        "transition": tuple(dict.fromkeys(ACTION_PERMISSIONS.values())),
         "history": "incident.view_assigned", "downtime:get": "incident.view_assigned",
         "downtime:put": "incident.downtime.manage",
         "evidence:get": "incident.view_assigned", "evidence:post": "incident.attach",

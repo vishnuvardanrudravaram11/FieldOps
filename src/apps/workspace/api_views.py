@@ -732,7 +732,7 @@ class JobMeterReadingAPIView(TenantAPIMixin, APIView):
 class JobAssetVerifyAPIView(TenantAPIMixin, APIView):
     """Verifies whether a scanned QR/barcode token or asset tag matches the work order's target asset."""
 
-    permission_map = {"post": "work_order.view_assigned"}
+    permission_map = {"post": ("work_order.start", "work_order.record", "work_order.dispatch")}
 
     @extend_schema(
         request=JobAssetVerifySerializer,
@@ -842,7 +842,7 @@ class TechnicianCapacityAPIView(TenantAPIMixin, APIView):
 class JobReportDefectAPIView(TenantAPIMixin, APIView):
     """API endpoint allowing technicians to report an auxiliary defect discovered during job execution."""
 
-    permission_map = {"post": "work_order.view_assigned"}
+    permission_map = {"post": ("work_order.start", "work_order.record", "work_order.dispatch")}
 
     @extend_schema(
         summary="Report auxiliary defect or incident from job execution",

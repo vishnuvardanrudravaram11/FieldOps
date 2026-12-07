@@ -223,22 +223,30 @@ def test_full_part_flow_over_the_api(ctx):
     assert c["stores"].get(f"/api/v1/work-order-parts/?work_order={wo.pk}").json()["count"] == 1
 
 
-def test_part_line_idor_and_tenancy(ctx):
+def test_part_line_idor_and_tenancy(ctx, make_member, as_user):
     inv.receive(ctx["wh"], ctx["part"], 10, actor=ctx["stores"].user)
     wo = wo_in_progress(ctx)
     line = inv.request_part(wo, ctx["part"], 2, actor=ctx["tech"].user, membership=ctx["tech"])
     cb, c = ctx["cb"], ctx["c"]
+    b_tech = make_member(ctx["org_b"], "tech@beta.test", "technician")
+    cb_tech = as_user(b_tech.user, ctx["org_b"])
     url = f"/api/v1/work-order-parts/{line.pk}"
     assert cb.get(f"{url}/").status_code == 404
     assert cb.post(f"{url}/issue/", {"warehouse": str(ctx["b_wh"].pk), "quantity": "1"}).status_code == 404
     assert cb.post(f"{url}/cancel/").status_code == 404
+    # Stores managers cannot request parts: RBAC rejects before lookup/validation.
     assert cb.post("/api/v1/work-order-parts/", {"work_order": str(wo.pk), "part": str(ctx["b_part"].pk),
-                                                 "quantity": "1"}).status_code == 404
-    assert cb.get("/api/v1/work-order-parts/").json()["count"] == 0
-    # Alpha stores cannot issue from Beta's warehouse (not even visible), nor Beta's part on Alpha's order
-    assert c["stores"].post(f"{url}/issue/", {"warehouse": str(ctx["b_wh"].pk), "quantity": "1"}).status_code == 404
+                                                 "quantity": "1"}).status_code == 403
     assert c["stores"].post("/api/v1/work-order-parts/", {"work_order": str(wo.pk), "part": str(ctx["b_part"].pk),
-                                                          "quantity": "1"}).status_code == 404
+                                                          "quantity": "1"}).status_code == 403
+    # Permitted requesters still get 404 on cross-tenant work order or part ids.
+    assert cb_tech.post("/api/v1/work-order-parts/", {"work_order": str(wo.pk), "part": str(ctx["b_part"].pk),
+                                                      "quantity": "1"}).status_code == 404
+    assert cb.get("/api/v1/work-order-parts/").json()["count"] == 0
+    # Alpha stores cannot issue from Beta's warehouse, nor can Alpha tech use Beta's part on Alpha's order.
+    assert c["stores"].post(f"{url}/issue/", {"warehouse": str(ctx["b_wh"].pk), "quantity": "1"}).status_code == 404
+    assert c["tech"].post("/api/v1/work-order-parts/", {"work_order": str(wo.pk), "part": str(ctx["b_part"].pk),
+                                                        "quantity": "1"}).status_code == 404
     assert c["stores"].post(f"{url}/issue/", {"warehouse": str(ctx["whs2"].pk), "quantity": "1"}).status_code == 400
     assert c["stores"].post(f"{url}/issue/", {"warehouse": str(uuid.uuid4()), "quantity": "1"}).status_code == 404
     assert c["stores"].post(f"{url}/bogus/").status_code == 404

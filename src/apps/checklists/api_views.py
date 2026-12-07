@@ -296,8 +296,12 @@ class InspectionViewSet(TenantAPIMixin, viewsets.ViewSet):
         "list": ("inspection.view", "inspection.execute"),
         "retrieve": ("inspection.view", "inspection.execute"),
         "create": "inspection.execute",
-        "responses": MEMBER_ONLY, "complete": MEMBER_ONLY, "findings:get": MEMBER_ONLY,
-        "findings:post": MEMBER_ONLY, "evidence:get": MEMBER_ONLY, "evidence:post": MEMBER_ONLY,
+        "responses": "inspection.execute",
+        "complete": "inspection.execute",
+        "findings:get": ("inspection.view", "inspection.execute"),
+        "findings:post": "inspection.execute",
+        "evidence:get": ("inspection.view", "inspection.execute"),
+        "evidence:post": "inspection.execute",
         "requirements": MEMBER_ONLY,
     }
 

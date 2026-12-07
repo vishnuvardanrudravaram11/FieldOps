@@ -1,4 +1,5 @@
 from django.urls import include, path, re_path
+from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularRedocView, SpectacularSwaggerView
 from rest_framework.routers import SimpleRouter
@@ -164,6 +165,7 @@ api_v1 = [
 ]
 
 
+@csrf_exempt
 def _api_v1_not_found(request, *args, **kwargs):
     """Return structured JSON 404 for unmatched /api/v1/ routes even when DEBUG=True."""
     from apps.ui.views import _api_error_json
