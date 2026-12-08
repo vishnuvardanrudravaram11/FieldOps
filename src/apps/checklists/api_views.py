@@ -52,14 +52,14 @@ class TemplateDetailSerializer(TemplateSerializer):
 
 
 class TemplateWriteSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=150)
+    name = serializers.CharField(min_length=3, max_length=150)
     description = serializers.CharField(required=False, allow_blank=True)
     work_type = serializers.CharField(max_length=20, required=False, allow_blank=True)
     is_required = serializers.BooleanField(required=False)
 
 
 class TemplatePatchSerializer(TemplateWriteSerializer):
-    name = serializers.CharField(max_length=150, required=False)
+    name = serializers.CharField(min_length=3, max_length=150, required=False)
 
     def validate(self, attrs):
         extra = set(getattr(self, "initial_data", {})) - set(self.fields)

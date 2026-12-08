@@ -13,7 +13,7 @@ from apps.audit import services as audit
 from apps.core.exceptions import PermissionDenied, ValidationFailed
 from apps.rbac import services as rbac
 from apps.tenancy.models import Membership
-from apps.ui.forms import validate_alphabetical_description
+from apps.ui.forms import validate_work_text
 from apps.workorders import services as wo_services
 from apps.workorders.models import WorkOrder, WorkOrderSignoff
 
@@ -464,7 +464,7 @@ def record_job_labor(
             details={"description": "Work Description is required."},
         )
     try:
-        cleaned_description = validate_alphabetical_description(
+        cleaned_description = validate_work_text(
             cleaned_description, field_label="Work Description"
         )
     except DjangoValidationError as exc:

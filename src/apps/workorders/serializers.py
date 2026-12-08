@@ -9,7 +9,7 @@ from apps.incidents.models import ServiceRequest
 from apps.incidents.workflow import APPROVED
 from apps.rbac import services as rbac
 from apps.sites.models import Site
-from apps.ui.forms import validate_alphabetical_description
+from apps.ui.forms import validate_work_text
 
 from .models import ClosureApproval, WorkOrder, WorkOrderEvent, WorkOrderLabor, WorkOrderMaterial
 
@@ -327,7 +327,7 @@ class WorkOrderReasonSerializer(serializers.Serializer):
 
     def validate_reason(self, value):
         try:
-            return validate_alphabetical_description(value, field_label="Reason")
+            return validate_work_text(value, field_label="Reason")
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message)
 
@@ -346,7 +346,7 @@ class WorkOrderCompleteSerializer(StrictInputSerializer):
         elif len(attrs["resolution_notes"].strip()) < 10:
             raise serializers.ValidationError({"resolution_notes": "Resolution notes must contain at least 10 characters."})
         try:
-            validate_alphabetical_description(attrs["resolution_notes"], field_label="Resolution notes")
+            validate_work_text(attrs["resolution_notes"], field_label="Resolution notes")
         except DjangoValidationError as exc:
             raise serializers.ValidationError({"resolution_notes": exc.message})
         return attrs
@@ -369,7 +369,7 @@ class ReviewSerializer(serializers.Serializer):
     def validate_notes(self, value):
         if value:
             try:
-                return validate_alphabetical_description(value, field_label="Review notes")
+                return validate_work_text(value, field_label="Review notes")
             except DjangoValidationError as exc:
                 raise serializers.ValidationError(exc.message)
         return value
@@ -381,7 +381,7 @@ class ClosureCommentSerializer(serializers.Serializer):
 
     def validate_comment(self, value):
         try:
-            return validate_alphabetical_description(value, field_label="Comment")
+            return validate_work_text(value, field_label="Comment")
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message)
 
@@ -395,7 +395,7 @@ class WorkNoteSerializer(serializers.Serializer):
 
     def validate_text(self, value):
         try:
-            return validate_alphabetical_description(value, field_label="Work note")
+            return validate_work_text(value, field_label="Work note")
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message)
 
@@ -411,7 +411,7 @@ class LaborInputSerializer(serializers.Serializer):
 
     def validate_description(self, value):
         try:
-            return validate_alphabetical_description(value, field_label="Work performed")
+            return validate_work_text(value, field_label="Work performed")
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message)
 

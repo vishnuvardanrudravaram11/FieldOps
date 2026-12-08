@@ -1231,9 +1231,9 @@ def record_labor(wo, *, membership, actor, work_date=None, hours=None, descripti
     if desc and desc != "Labor recorded":
         from django.core.exceptions import ValidationError as DjangoValidationError
 
-        from apps.ui.forms import validate_alphabetical_description
+        from apps.ui.forms import validate_work_text
         try:
-            desc = validate_alphabetical_description(desc, field_label="Work Description")
+            desc = validate_work_text(desc, field_label="Work Description")
         except DjangoValidationError as exc:
             msg = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
             raise ValidationFailed(msg, code="invalid_description") from exc

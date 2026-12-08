@@ -62,7 +62,7 @@ class PlanSerializer(serializers.ModelSerializer):
 
 class PlanWriteSerializer(serializers.Serializer):
     asset = serializers.UUIDField()
-    name = serializers.CharField(max_length=150)
+    name = serializers.CharField(min_length=3, max_length=150)
     description = serializers.CharField(required=False, allow_blank=True)
     priority = serializers.ChoiceField(choices=WorkOrder.Priority.choices, required=False)
     estimated_hours = serializers.DecimalField(max_digits=6, decimal_places=2, required=False, allow_null=True)
@@ -71,7 +71,7 @@ class PlanWriteSerializer(serializers.Serializer):
 
 class PlanPatchSerializer(PlanWriteSerializer):
     asset = None
-    name = serializers.CharField(max_length=150, required=False)
+    name = serializers.CharField(min_length=3, max_length=150, required=False)
 
 
 class ScheduleWriteSerializer(serializers.Serializer):

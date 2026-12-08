@@ -64,7 +64,7 @@ class RequestIdMiddleware:
             if content_length:
                 try:
                     cl_int = int(content_length)
-                    max_allowed = 10 * 1024 * 1024 if "multipart/form-data" in content_type else 5 * 1024 * 1024
+                    max_allowed = 10 * 1024 * 1024 if "multipart/form-data" in content_type else 1 * 1024 * 1024
                     if cl_int > max_allowed:
                         from django.http import JsonResponse
                         resp = JsonResponse(

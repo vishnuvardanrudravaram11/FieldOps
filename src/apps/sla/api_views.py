@@ -138,7 +138,7 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 
 class ProfileWriteSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=120)
+    name = serializers.CharField(min_length=3, max_length=120)
     applies_to = serializers.ChoiceField(choices=SLAProfile.AppliesTo.choices)
     description = serializers.CharField(max_length=300, required=False, allow_blank=True)
     site = serializers.UUIDField(required=False, allow_null=True)
@@ -157,7 +157,7 @@ class ProfileWriteSerializer(serializers.Serializer):
 
 
 class ProfilePatchSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=120, required=False)
+    name = serializers.CharField(min_length=3, max_length=120, required=False)
     description = serializers.CharField(max_length=300, required=False, allow_blank=True)
     pause_states = serializers.ListField(child=serializers.CharField(), required=False)
     applies_to = serializers.ChoiceField(choices=SLAProfile.AppliesTo.choices, required=False)
@@ -455,11 +455,16 @@ class SLAProfileViewSet(TenantAPIMixin, viewsets.ViewSet):
     def remove_target(self, request, pk=None):
         d = _validated(RemoveSerializer, request)
         profile = self._profile(request, pk)
-        target = (
-            SLATarget.objects.for_organization(request.organization)
-            .filter(profile=profile, priority=d.get("priority"))
-            .first()
-        )
+        target_id = d.get("id")
+        priority = (d.get("priority") or "").strip()
+        if not target_id and not priority:
+            raise ValidationFailed("A target id or priority is required.", code="target_required")
+        qs = SLATarget.objects.for_organization(request.organization).filter(profile=profile)
+        if target_id:
+            qs = qs.filter(pk=target_id)
+        if priority:
+            qs = qs.filter(priority=priority)
+        target = qs.first()
         if target is None:
             raise NotFound("Target not found.")
         services.remove_target(target, actor=request.user, request=request)

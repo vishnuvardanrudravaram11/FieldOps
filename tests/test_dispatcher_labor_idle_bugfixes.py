@@ -140,8 +140,6 @@ def test_bug001_css_app_shell_allows_full_page_scroll_not_clipped_to_100vh():
     [
         "644444444",
         "12345",
-        "Replaced 2 bolts",
-        "Work order #123",
         "@@@###",
         "   ",
         "",
