@@ -560,9 +560,10 @@ def test_cross_tenant_everything_is_invisible_and_unusable(p3, org_b, make_membe
         assert sb.get(url).status_code == 404, url
     for url, body in ((f"/api/v1/checklist-templates/{t.pk}/activate/", None),
                       (f"/api/v1/checklist-templates/{t.pk}/new-version/", None),
-                      (f"/api/v1/findings/{f.pk}/resolve/", {"notes": "hijack it"}),
-                      (f"/api/v1/inspections/{insp.pk}/complete/", {})):
+                      (f"/api/v1/findings/{f.pk}/resolve/", {"notes": "hijack it"})):
         assert sb.post(url, body, format="json").status_code == 404, url
+    assert sb.post(f"/api/v1/inspections/{insp.pk}/complete/", {}, format="json").status_code == 403
+    assert tb.post(f"/api/v1/inspections/{insp.pk}/complete/", {}, format="json").status_code == 404
     assert sb.get("/api/v1/checklist-templates/").json()["results"] == []
     assert sb.get("/api/v1/inspections/").json()["results"] == []
     # Beta cannot execute an Alpha template against its own asset, nor Alpha's template against Alpha's work order

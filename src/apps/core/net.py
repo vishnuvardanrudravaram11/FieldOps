@@ -105,7 +105,23 @@ _METADATA_HOSTS = frozenset({
     "127.0.0.1",
     "::1",
     "0",
+    "localtest.me",
+    "lvh.me",
+    "vcap.me",
 })
+
+_BLOCKED_HOST_SUFFIXES = (
+    ".internal",
+    ".local",
+    ".localdomain",
+    ".localhost",
+    ".nip.io",
+    ".sslip.io",
+    ".xip.io",
+    ".localtest.me",
+    ".lvh.me",
+    ".vcap.me",
+)
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -122,12 +138,12 @@ def validate_webhook_url(value: str) -> str:
     parsed = urlparse(value or "")
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("Target URL must use http:// or https:// with a valid host.")
-    host = (parsed.hostname or "").lower().strip()
+    host = (parsed.hostname or "").lower().strip().rstrip(".")
     if not host:
         raise ValueError("Target URL cannot point to loopback, private, or cloud metadata addresses.")
 
     blocked_msg = "Target URL cannot point to loopback, private, or cloud metadata addresses."
-    if host in _METADATA_HOSTS or host.endswith(".internal") or host.endswith(".local"):
+    if host in _METADATA_HOSTS or any(host.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES):
         raise ValueError(blocked_msg)
 
     if host.isdigit():
@@ -163,7 +179,7 @@ def validate_webhook_url(value: str) -> str:
     except OSError:
         infos = []
     for _family, _, _, _, sockaddr in infos:
-        ip_str = sockaddr[0]
+        ip_str = sockaddr[0].split("%", 1)[0]
         try:
             if _is_blocked_ip(ipaddress.ip_address(ip_str)):
                 raise ValueError(blocked_msg)
