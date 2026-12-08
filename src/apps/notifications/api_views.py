@@ -50,6 +50,7 @@ class NotificationViewSet(TenantAPIMixin, viewsets.ReadOnlyModelViewSet):
         if is_all_audit:
             raise PermissionDenied("Read-only audit roles cannot perform state-changing operations.")
 
+    @extend_schema(request=None, responses=NotificationSerializer)
     @action(detail=True, methods=["post"])
     def read(self, request, pk=None):
         self._assert_not_readonly_audit(request)

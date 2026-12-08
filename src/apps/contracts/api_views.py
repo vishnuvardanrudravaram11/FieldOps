@@ -57,7 +57,7 @@ class ProviderSerializer(serializers.ModelSerializer):
 
 
 class ProviderWriteSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=150)
+    name = serializers.CharField(min_length=2, max_length=150)
     provider_type = serializers.ChoiceField(
         choices=ServiceProvider.ProviderType.choices, required=False, default=ServiceProvider.ProviderType.OEM
     )
@@ -103,7 +103,7 @@ class ProviderWriteSerializer(serializers.Serializer):
 
 
 class ProviderPatchSerializer(ProviderWriteSerializer):
-    name = serializers.CharField(max_length=150, required=False)
+    name = serializers.CharField(min_length=2, max_length=150, required=False)
 
 
 class AgreementSerializer(serializers.ModelSerializer):
@@ -141,7 +141,7 @@ class AgreementSerializer(serializers.ModelSerializer):
 class AgreementWriteSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=CoverageAgreement.Kind.choices)
     reference = serializers.CharField(max_length=80)
-    title = serializers.CharField(max_length=200)
+    title = serializers.CharField(min_length=3, max_length=200)
     provider = serializers.UUIDField()
     site = serializers.UUIDField()
     start_date = serializers.DateField()
@@ -158,7 +158,7 @@ class AgreementWriteSerializer(serializers.Serializer):
 
 class AgreementPatchSerializer(serializers.Serializer):
     reference = serializers.CharField(max_length=80, required=False)
-    title = serializers.CharField(max_length=200, required=False)
+    title = serializers.CharField(min_length=3, max_length=200, required=False)
     provider = serializers.UUIDField(required=False)
     start_date = serializers.DateField(required=False)
     end_date = serializers.DateField(required=False)

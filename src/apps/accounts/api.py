@@ -89,6 +89,9 @@ class BoundedTokenObtainPairSerializer(TokenObtainPairSerializer):
         if username_field is not None:
             username_field.max_length = 254
             username_field.validators.append(MaxLengthValidator(254))
+        password_field = self.fields.get("password")
+        if password_field is not None:
+            password_field.trim_whitespace = False
 
     def to_internal_value(self, data):
         if isinstance(data, dict) and "body" in data and isinstance(data["body"], dict):
@@ -209,7 +212,8 @@ class LogoutView(APIView):
         if isinstance(request.data, dict):
             raw_refresh = str(request.data.get("refresh", "") or "").strip()
 
-        # DEF-005: Unauthenticated requests without authorization header or refresh token must return HTTP 401
+        # DEF-005 / DEF-001: Unauthenticated requests without authorization header must return HTTP 401
+        # unless a valid refresh token itself proves session ownership.
         if not has_auth_header and not is_user_auth and not raw_refresh:
             from rest_framework.exceptions import NotAuthenticated
             raise NotAuthenticated("Authentication credentials were not provided.")
@@ -231,11 +235,17 @@ class LogoutView(APIView):
                 token = RefreshToken(refresh_token)
                 token.blacklist()
             except TokenError as exc:
+                if not has_auth_header and not is_user_auth:
+                    from rest_framework.exceptions import AuthenticationFailed
+                    raise AuthenticationFailed("Authentication credentials were not provided or token is invalid.") from exc
                 return Response(
                     {"error": {"code": "invalid_token", "message": str(exc), "details": {}}},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            except Exception:
+            except Exception as exc:
+                if not has_auth_header and not is_user_auth:
+                    from rest_framework.exceptions import AuthenticationFailed
+                    raise AuthenticationFailed("Authentication credentials were not provided or token is invalid.") from exc
                 return Response(
                     {"error": {"code": "invalid_token", "message": "Invalid token.", "details": {}}},
                     status=status.HTTP_400_BAD_REQUEST,

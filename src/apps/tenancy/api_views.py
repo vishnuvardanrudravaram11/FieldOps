@@ -112,6 +112,22 @@ def _resolve_role_ids(org, role_str, role_ids=None):
     return [role.pk]
 
 
+def _validate_optional_password(raw_password: str | None, *, email: str = "", full_name: str = "") -> None:
+    """Enforce configured Django AUTH_PASSWORD_VALIDATORS when a caller supplies a password."""
+    if not raw_password:
+        return
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    UserModel = get_user_model()
+    probe_user = UserModel(email=email or "", full_name=full_name or "")
+    try:
+        validate_password(raw_password, user=probe_user)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError({"password": list(exc.messages)})
+
+
 class PlatformUserCreateSerializer(serializers.Serializer):
     organization = serializers.UUIDField(required=False)
     organization_id = serializers.UUIDField(required=False)
@@ -120,9 +136,19 @@ class PlatformUserCreateSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
-    password = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    password = serializers.CharField(max_length=128, required=False, allow_blank=True, trim_whitespace=False)
     role = serializers.CharField(max_length=50, required=True, allow_blank=False)
     job_title = serializers.CharField(max_length=100, required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        full_name = (
+            attrs.get("full_name")
+            or f"{attrs.get('first_name', '')} {attrs.get('last_name', '')}".strip()
+        )
+        _validate_optional_password(
+            attrs.get("password"), email=attrs.get("email", ""), full_name=full_name
+        )
+        return attrs
 
 class PlatformOrganizationViewSet(PlatformAPIMixin, viewsets.ViewSet):
     """Platform Super Admin management of all organizations (multi-tenant root)."""
@@ -296,13 +322,20 @@ class InviteSerializer(_AssignmentInput):
     first_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
-    password = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    password = serializers.CharField(max_length=128, required=False, allow_blank=True, trim_whitespace=False)
     role = serializers.CharField(max_length=50, required=False, allow_blank=True)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
         if "role_ids" not in attrs and "role_assignments" not in attrs and not attrs.get("role"):
             raise serializers.ValidationError("role, role_ids or role_assignments is required.")
+        full_name = (
+            attrs.get("full_name")
+            or f"{attrs.get('first_name', '')} {attrs.get('last_name', '')}".strip()
+        )
+        _validate_optional_password(
+            attrs.get("password"), email=attrs.get("email", ""), full_name=full_name
+        )
         return attrs
 
 

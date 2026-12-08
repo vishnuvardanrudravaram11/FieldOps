@@ -70,6 +70,8 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
         if action == "transition":
             req_data = getattr(self.request, "data", None)
             sub = req_data.get("action") if isinstance(req_data, dict) else None
+            if not isinstance(sub, str):
+                return "work_order.update"
             return {"complete": "work_order.complete", "start": "work_order.start",
                     "hold": "work_order.hold", "resume": "work_order.start",
                     "plan": "work_order.plan", "assign": "work_order.assign",
@@ -348,6 +350,8 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
         }
         if not act:
             raise ValidationFailed("Transition action is required.", code="action_required")
+        if not isinstance(act, str):
+            raise ValidationFailed("Transition action must be a valid string.", code="validation_failed")
         handler = handler_map.get(act)
         if not handler:
             raise ValidationFailed(f"Unsupported transition action: {act}")
