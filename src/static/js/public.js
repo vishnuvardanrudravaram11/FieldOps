@@ -14,24 +14,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // =========================================================================
 
-  // 1. Dynamic Title & Favicon on Tab Visibility Change
+  // 1. Dynamic Title on Tab Visibility Change
 
   // =========================================================================
 
-  const getFavicon = () => document.getElementById('favicon') || document.querySelector('link[rel~="icon"]');
-
   document.addEventListener('visibilitychange', () => {
-    const favicon = getFavicon();
     if (document.visibilityState === 'visible') {
       document.title = 'FieldOps Nexus — Field Service Management Platform';
-      if (favicon) {
-        favicon.href = '/static/images/favicon.png';
-      }
     } else if (document.visibilityState === 'hidden') {
       document.title = 'FieldOps Nexus ';
-      if (favicon) {
-        favicon.href = '/static/images/favicon-inactive.png';
-      }
     }
   });
 
