@@ -50,17 +50,23 @@ pytestmark = pytest.mark.django_db
         "http://0x7f.0.0.1/",
         "http://0/",
         "http://metadata.google.internal/",
+        "http://metadata.google.internal./",
         "http://127.0.0.1/",
         "http://localhost/",
+        "http://localhost./",
         "http://169.254.169.254/",
         "http://10.0.0.1/",
+        "http://127.0.0.1.nip.io/",
+        "http://10.0.0.1.sslip.io/",
+        "http://localtest.me/",
     ],
 )
 def test_webhook_url_obfuscated_loopback_rejected(target_url):
-    """DEF-001 (UT-SEC-058..062): Serializer strictly rejects obfuscated loopback and metadata addresses."""
+    """DEF-001 (UT-SEC-058..062, UT-SVG-069): Serializer strictly rejects obfuscated loopback, metadata, and wildcard loopback DNS hosts even offline."""
     ser = WebhookEndpointSerializer()
-    with pytest.raises(ValidationError):
-        ser.validate_target_url(target_url)
+    with mock.patch("apps.core.net.socket.getaddrinfo", side_effect=OSError("offline")):
+        with pytest.raises(ValidationError):
+            ser.validate_target_url(target_url)
 
 
 def test_webhook_url_valid_public_accepted():
