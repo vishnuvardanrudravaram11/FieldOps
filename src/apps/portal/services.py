@@ -902,7 +902,6 @@ def _portal_account_site_ids(account: PortalAccount) -> list[uuid.UUID] | None:
     return [sid for sid in site_ids if sid is not None]
 
 
-@transaction.atomic
 def sync_portal_grants_for_account(account: PortalAccount) -> int:
     """Grants all active organization (or site-scoped) assets to an auto-syncing PortalAccount."""
     if not account.is_enabled or not account.auto_grant_assets or not account.membership.is_active:
@@ -915,22 +914,21 @@ def sync_portal_grants_for_account(account: PortalAccount) -> int:
     if allowed_site_ids is not None:
         assets_qs = assets_qs.filter(site_id__in=allowed_site_ids)
 
-    existing_asset_ids = set(
-        PortalAssetGrant.objects.filter(portal_account=account).values_list("asset_id", flat=True)
-    )
-    missing_assets = [a for a in assets_qs if a.id not in existing_asset_ids]
-    if not missing_assets:
+    existing_asset_ids = PortalAssetGrant.objects.filter(portal_account=account).values("asset_id")
+    missing_asset_ids = list(assets_qs.exclude(id__in=existing_asset_ids).values_list("id", flat=True))
+    if not missing_asset_ids:
         return 0
 
     new_grants = [
         PortalAssetGrant(
             organization=account.organization,
             portal_account=account,
-            asset=asset,
+            asset_id=asset_id,
         )
-        for asset in missing_assets
+        for asset_id in missing_asset_ids
     ]
-    PortalAssetGrant.objects.bulk_create(new_grants, ignore_conflicts=True)
+    with transaction.atomic():
+        PortalAssetGrant.objects.bulk_create(new_grants, ignore_conflicts=True)
     return len(new_grants)
 
 

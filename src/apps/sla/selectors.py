@@ -4,9 +4,10 @@ holds ``sla.view`` (the site of the tracked request / work order); profiles are 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from django.db.models import Count, Q
+from django.db.models.functions import TruncDate
 
 from apps.rbac import services as rbac
 from apps.sites.selectors import scoped_get
@@ -141,29 +142,81 @@ def filter_breaches(qs, params):
 # --- metrics (the data contract for M14) -------------------------------------------------------------------------------------
 
 
-def _bucket(qs, field: str) -> dict:
-    counts = {r[field]: r["n"] for r in qs.values(field).annotate(n=Count("id"))}
-    met, late, breached, pending = (counts.get(k, 0) for k in ("MET", "MET_LATE", "BREACHED", "PENDING"))
+def _bucket_from_counts(met: int, late: int, breached: int, pending: int, not_applicable: int) -> dict:
     finished = met + late + breached
-    return {"met": met, "met_late": late, "breached": breached, "pending": pending,
-            "not_applicable": counts.get("NOT_APPLICABLE", 0),
-            "compliance_percent": round(100 * met / finished, 1) if finished else None}
+    return {
+        "met": met,
+        "met_late": late,
+        "breached": breached,
+        "pending": pending,
+        "not_applicable": not_applicable,
+        "compliance_percent": round(100 * met / finished, 1) if finished else None,
+    }
+
+
+def _bucket(qs, field: str) -> dict:
+    counts = {r[field]: r["n"] for r in qs.order_by().values(field).annotate(n=Count("id"))}
+    return _bucket_from_counts(
+        counts.get("MET", 0),
+        counts.get("MET_LATE", 0),
+        counts.get("BREACHED", 0),
+        counts.get("PENDING", 0),
+        counts.get("NOT_APPLICABLE", 0),
+    )
+
+
+def _summarize_trackings(qs) -> dict:
+    agg = qs.order_by().aggregate(
+        trackings=Count("id"),
+        active=Count("id", filter=Q(status="ACTIVE")),
+        at_risk=Count("id", filter=Q(status="AT_RISK")),
+        breached=Count("id", filter=Q(status="BREACHED")),
+        paused=Count("id", filter=Q(status="PAUSED")),
+        resp_met=Count("id", filter=Q(response_state="MET")),
+        resp_late=Count("id", filter=Q(response_state="MET_LATE")),
+        resp_breached=Count("id", filter=Q(response_state="BREACHED")),
+        resp_pending=Count("id", filter=Q(response_state="PENDING")),
+        resp_na=Count("id", filter=Q(response_state="NOT_APPLICABLE")),
+        res_met=Count("id", filter=Q(resolution_state="MET")),
+        res_late=Count("id", filter=Q(resolution_state="MET_LATE")),
+        res_breached=Count("id", filter=Q(resolution_state="BREACHED")),
+        res_pending=Count("id", filter=Q(resolution_state="PENDING")),
+        res_na=Count("id", filter=Q(resolution_state="NOT_APPLICABLE")),
+    )
+    return {
+        "trackings": agg["trackings"] or 0,
+        "active": agg["active"] or 0,
+        "at_risk": agg["at_risk"] or 0,
+        "breached": agg["breached"] or 0,
+        "paused": agg["paused"] or 0,
+        "response": _bucket_from_counts(
+            agg["resp_met"] or 0,
+            agg["resp_late"] or 0,
+            agg["resp_breached"] or 0,
+            agg["resp_pending"] or 0,
+            agg["resp_na"] or 0,
+        ),
+        "resolution": _bucket_from_counts(
+            agg["res_met"] or 0,
+            agg["res_late"] or 0,
+            agg["res_breached"] or 0,
+            agg["res_pending"] or 0,
+            agg["res_na"] or 0,
+        ),
+    }
 
 
 def metrics_for_trackings(qs, membership, org) -> dict:
     """Calculate SLA metrics over a specific tracking queryset (honouring active filters)."""
     breaches = breaches_for(membership, org).filter(tracking__in=qs.values("pk"))
-    open_breaches = breaches.filter(status=SLABreach.Status.OPEN)
+    breach_agg = breaches.order_by().aggregate(
+        breaches_total=Count("id"),
+        breaches_open=Count("id", filter=Q(status=SLABreach.Status.OPEN)),
+    )
     return {
-        "trackings": qs.count(),
-        "active": qs.filter(status="ACTIVE").count(),
-        "at_risk": qs.filter(status="AT_RISK").count(),
-        "breached": qs.filter(status="BREACHED").count(),
-        "paused": qs.filter(status="PAUSED").count(),
-        "response": _bucket(qs, "response_state"),
-        "resolution": _bucket(qs, "resolution_state"),
-        "breaches_total": breaches.count(),
-        "breaches_open": open_breaches.count(),
+        **_summarize_trackings(qs),
+        "breaches_total": breach_agg["breaches_total"] or 0,
+        "breaches_open": breach_agg["breaches_open"] or 0,
     }
 
 
@@ -176,27 +229,32 @@ def metrics(membership, org, *, since: datetime | None = None, until: datetime |
     if until:
         qs = qs.filter(started_at__lte=until)
     breaches = breaches_for(membership, org).filter(tracking__in=qs.values("pk"))
+    breach_agg = breaches.order_by().aggregate(
+        breaches_total=Count("id"),
+        breaches_open=Count("id", filter=Q(status=SLABreach.Status.OPEN)),
+        breaches_escalated=Count("id", filter=Q(escalation_level__gt=0)),
+    )
     open_breaches = breaches.filter(status=SLABreach.Status.OPEN)
     by_priority = {}
-    for r in open_breaches.values("target_kind", "priority").annotate(n=Count("id")):
+    for r in open_breaches.order_by().values("target_kind", "priority").annotate(n=Count("id")):
         by_priority.setdefault(r["target_kind"].lower(), {})[r["priority"]] = r["n"]
-    from collections import defaultdict
-    breach_trend = defaultdict(int)
-    for b_dt in breaches.values_list("breached_at", flat=True):
-        if b_dt:
-            breach_trend[b_dt.date().isoformat()] += 1
+    breach_trend = {
+        row["day"].isoformat(): row["n"]
+        for row in (
+            breaches.order_by()
+            .filter(breached_at__isnull=False)
+            .annotate(day=TruncDate("breached_at", tzinfo=UTC))
+            .values("day")
+            .annotate(n=Count("id"))
+        )
+        if row["day"]
+    }
     return {
-        "trackings": qs.count(),
-        "active": qs.filter(status="ACTIVE").count(),
-        "at_risk": qs.filter(status="AT_RISK").count(),
-        "breached": qs.filter(status="BREACHED").count(),
-        "paused": qs.filter(status="PAUSED").count(),
-        "response": _bucket(qs, "response_state"),
-        "resolution": _bucket(qs, "resolution_state"),
-        "breaches_total": breaches.count(),
-        "breaches_open": open_breaches.count(),
+        **_summarize_trackings(qs),
+        "breaches_total": breach_agg["breaches_total"] or 0,
+        "breaches_open": breach_agg["breaches_open"] or 0,
         "breaches_open_by_priority": by_priority,
-        "breaches_escalated": breaches.filter(escalation_level__gt=0).count(),
-        "breach_trend": dict(breach_trend),
+        "breaches_escalated": breach_agg["breaches_escalated"] or 0,
+        "breach_trend": breach_trend,
         "targets": [RESPONSE, RESOLUTION],
     }

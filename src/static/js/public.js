@@ -824,19 +824,44 @@ document.addEventListener('DOMContentLoaded', () => {
   const showcaseVideo = document.querySelector('.fx-showcase-video');
 
   if (showcaseVideo) {
-
-    const playPromise = showcaseVideo.play();
-
-    if (playPromise !== undefined) {
-
-      playPromise.catch(() => {
-
-        // Autoplay muted was prevented or user preferred reduced data
-
+    const startShowcaseVideo = () => {
+      if (navigator.connection && navigator.connection.saveData) {
+        return;
+      }
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        return;
+      }
+      let hydrated = false;
+      showcaseVideo.querySelectorAll('source[data-src]').forEach((srcEl) => {
+        if (!srcEl.getAttribute('src') && srcEl.dataset.src) {
+          srcEl.setAttribute('src', srcEl.dataset.src);
+          hydrated = true;
+        }
       });
+      if (hydrated) {
+        showcaseVideo.load();
+      }
+      const playPromise = showcaseVideo.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          // Autoplay muted was prevented or user preferred reduced data
+        });
+      }
+    };
 
+    const scheduleShowcaseLoad = () => {
+      if ('requestIdleCallback' in window) {
+        window.requestIdleCallback(startShowcaseVideo, { timeout: 1500 });
+      } else {
+        window.setTimeout(startShowcaseVideo, 200);
+      }
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleShowcaseLoad();
+    } else {
+      window.addEventListener('load', scheduleShowcaseLoad, { once: true });
     }
-
   }
 
 

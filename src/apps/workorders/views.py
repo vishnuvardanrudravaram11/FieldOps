@@ -479,7 +479,7 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
     @action(detail=True, methods=["get"])
     def events(self, request, pk=None):
         wo = self.get_object()
-        return Response(WorkOrderEventSerializer(wo.events.all(), many=True).data)
+        return Response(WorkOrderEventSerializer(wo.events.select_related("actor").all(), many=True).data)
 
     @extend_schema(
         responses={

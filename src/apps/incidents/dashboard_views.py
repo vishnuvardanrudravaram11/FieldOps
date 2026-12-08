@@ -2,7 +2,8 @@ from datetime import timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Q, Sum
+from django.db.models import CharField, Count, Q, Sum
+from django.db.models.functions import Cast
 from django.shortcuts import render
 from django.utils import timezone
 
@@ -91,7 +92,7 @@ def _dashboard_context(request, *, platform=False):
 
     request_ids = requests.values("pk")
     if has_audit:
-        request_target_ids = [str(pk) for pk in requests.values_list("pk", flat=True)]
+        request_target_ids = requests.order_by().annotate(pk_str=Cast("pk", output_field=CharField())).values("pk_str")
         audits = AuditLog.objects.for_organization(organization).filter(
             Q(action__startswith="incident.") | Q(target_id__in=request_target_ids)).order_by("-occurred_at")
     else:
@@ -171,6 +172,15 @@ def _dashboard_context(request, *, platform=False):
         "tracking__request", "site").order_by("-breached_at")[:10]) if can["sla"] else []
     at_risk = list(sla_risk.select_related("request", "site").order_by("response_due_at", "resolution_due_at")[:10])
 
+    req_agg = active_requests.order_by().aggregate(
+        open=Count("pk", distinct=True),
+        critical=Count("pk", filter=Q(severity="CRITICAL"), distinct=True),
+        high=Count("pk", filter=Q(severity__in=("HIGH", "CRITICAL")), distinct=True),
+    )
+    wo_agg = open_work_orders.order_by().aggregate(
+        work_orders=Count("pk", distinct=True),
+        overdue_work_orders=Count("pk", filter=Q(due_at__lt=now), distinct=True),
+    )
     return {
         "platform": platform, "dashboard_title": title, "role_keys": role_keys,
         "requests": request_rows, "work_orders": work_order_rows, "parts": parts,
@@ -181,13 +191,14 @@ def _dashboard_context(request, *, platform=False):
         "repeated_assets": repeated_assets, "by_category": by_category, "by_site": by_site,
         "by_impact": by_impact,
         "counts": {
-            "open": active_requests.count(), "critical": active_requests.filter(severity="CRITICAL").count(),
-            "high": active_requests.filter(severity__in=("HIGH", "CRITICAL")).count(),
+            "open": req_agg["open"] or 0,
+            "critical": req_agg["critical"] or 0,
+            "high": req_agg["high"] or 0,
             "unassigned": active_requests.filter(assigned_team="").exclude(work_orders__assigned_to__isnull=False).count(),
             "downtime": active_downtime.count(), "planning": waiting_planning.count(),
-            "work_orders": open_work_orders.count(), "sla_risk": sla_risk.count(),
+            "work_orders": wo_agg["work_orders"] or 0, "sla_risk": sla_risk.count(),
             "sla_breaches": breaches.filter(status=SLABreach.Status.OPEN).count(),
-            "overdue_work_orders": open_work_orders.filter(due_at__lt=now).count(),
+            "overdue_work_orders": wo_agg["overdue_work_orders"] or 0,
             "organizations": requests.values("organization_id").distinct().count() if platform else 1,
         },
         "can": can, "has_incidents": has_incidents, "has_work_orders": has_work_orders,
