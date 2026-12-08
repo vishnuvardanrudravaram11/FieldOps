@@ -11,6 +11,7 @@ from apps.core.apiutils import ID_PARAM, paginate, query_param, require_permissi
 from apps.core.exceptions import NotFound
 from apps.rbac import services as rbac
 from apps.tenancy.api import TenantAPIMixin
+from apps.ui.forms import _HTML_TAG_RE
 
 from . import selectors, services
 from .models import MAX_ESCALATION_ORDER, CalendarHoliday, OperatingCalendar, Shift, Site, SiteContact, Zone
@@ -79,6 +80,12 @@ class SiteWriteSerializer(serializers.Serializer):
     contact_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     contact_email = serializers.EmailField(required=False, allow_blank=True)
     contact_phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+
+    def validate_name(self, value: str) -> str:
+        name = (value or "").strip()
+        if _HTML_TAG_RE.search(name):
+            raise serializers.ValidationError("Site name cannot contain HTML tags or script injection patterns.")
+        return name
 
     def validate_contact_phone(self, value):
         return validate_phone_number(value)

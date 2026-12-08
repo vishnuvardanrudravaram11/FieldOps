@@ -37,7 +37,12 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
         rates = rf_settings.get("DEFAULT_THROTTLE_RATES") or api_settings.DEFAULT_THROTTLE_RATES or {}
         if getattr(self, "scope", None) and self.scope in rates:
             return rates[self.scope]
-        return "10/min" if getattr(self, "scope", None) == "login" else super().get_rate()
+        scope = getattr(self, "scope", None)
+        if scope == "login":
+            return "10/min"
+        if scope == "refresh":
+            return "60/min"
+        return super().get_rate()
 
     def get_cache_key(self, request, view):
         user = getattr(request, "user", None)
@@ -65,8 +70,8 @@ class ClientIPScopedRateThrottle(ScopedRateThrottle):
         self.rate = self.get_rate()
         self.num_requests, self.duration = self.parse_rate(self.rate)
 
-        # Login throttle is always enforced (10/min) as per security requirement
-        if self.scope != "login" and not getattr(settings, "RATE_LIMITING_ENABLED", False):
+        # Login and refresh throttles are always enforced using independent per-IP scopes
+        if self.scope not in {"login", "refresh"} and not getattr(settings, "RATE_LIMITING_ENABLED", False):
             return True
         for backend in (self._shared_cache(), _FALLBACK_THROTTLE_CACHE):
             if backend is None:
@@ -150,6 +155,11 @@ class LoginThrottleMixin:
     throttle_scope = "login"
 
 
+class RefreshThrottleMixin:
+    throttle_classes = [ClientIPScopedRateThrottle]
+    throttle_scope = "refresh"
+
+
 class TokenObtain(LoginThrottleMixin, TokenObtainPairView):
     authentication_classes: list = []
     permission_classes: list = []
@@ -167,7 +177,7 @@ class TokenObtain(LoginThrottleMixin, TokenObtainPairView):
         super().check_throttles(request)
 
 
-class TokenRefresh(LoginThrottleMixin, TokenRefreshView):
+class TokenRefresh(RefreshThrottleMixin, TokenRefreshView):
     authentication_classes: list = []
     permission_classes: list = []
 

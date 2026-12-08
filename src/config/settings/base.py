@@ -374,6 +374,7 @@ REST_FRAMEWORK = {
         "anon": "30/min" if RATE_LIMITING_ENABLED else "100000/min",
         "user": "600/min" if RATE_LIMITING_ENABLED else "100000/min",
         "login": "10/min",
+        "refresh": "60/min",
         "token_resolve": "60/min",
     },
 }
