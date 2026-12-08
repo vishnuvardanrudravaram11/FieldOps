@@ -34,6 +34,11 @@ class DowntimeSerializer(serializers.ModelSerializer):
         return int(obj.duration.total_seconds()) if obj.duration is not None else None
 
 
+class ServiceRequestCommentWriteSerializer(serializers.Serializer):
+    body = serializers.CharField(max_length=5000, trim_whitespace=True)
+    is_internal = serializers.BooleanField(required=False, default=False)
+
+
 class ServiceRequestCommentSerializer(serializers.ModelSerializer):
     author_display = serializers.CharField(read_only=True)
     author_id = serializers.UUIDField(source="author.id", read_only=True)
@@ -113,7 +118,7 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
 class ServiceRequestWriteSerializer(serializers.Serializer):
     asset = serializers.UUIDField()
     kind = serializers.ChoiceField(choices=ServiceRequest.Kind.choices, required=False)
-    title = serializers.CharField(max_length=200)
+    title = serializers.CharField(min_length=3, max_length=200)
 
     def validate_title(self, value):
         from django.core.exceptions import ValidationError as DjangoValidationError
@@ -163,7 +168,7 @@ class ServiceRequestWriteSerializer(serializers.Serializer):
 
 
 class ServiceRequestPatchSerializer(serializers.Serializer):
-    title = serializers.CharField(max_length=200, required=False)
+    title = serializers.CharField(min_length=3, max_length=200, required=False)
 
     def validate_title(self, value):
         if value:
@@ -512,13 +517,7 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
     @extend_schema(methods=["GET"], responses=ServiceRequestCommentSerializer(many=True))
     @extend_schema(
         methods=["POST"],
-        request=inline_serializer(
-            "ServiceRequestCommentCreateRequest",
-            fields={
-                "body": serializers.CharField(),
-                "is_internal": serializers.BooleanField(required=False, default=False),
-            },
-        ),
+        request=ServiceRequestCommentWriteSerializer,
         responses={201: ServiceRequestCommentSerializer},
     )
     @action(detail=True, methods=["get", "post"])
@@ -541,8 +540,9 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
         if is_auditor:
             raise PermissionDenied("You do not have permission to perform this action.")
         require_permission(m, ("incident.update", "incident.attach", "incident.create", "incident.report_owned"), sr.site_id)
-        body = request.data.get("body", "")
-        is_internal = bool(request.data.get("is_internal", False))
+        d = _validated(ServiceRequestCommentWriteSerializer, request)
+        body = d["body"]
+        is_internal = bool(d.get("is_internal", False))
         from apps.ui.utils import is_client_membership
         if is_client_membership(m):
             is_internal = False

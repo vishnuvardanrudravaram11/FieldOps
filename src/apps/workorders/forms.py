@@ -11,7 +11,7 @@ from apps.incidents.workflow import APPROVED
 from apps.rbac import services as rbac
 from apps.sites.models import Site
 from apps.tenancy.models import Membership
-from apps.ui.forms import BootstrapFormMixin, validate_alphabetical_description
+from apps.ui.forms import BootstrapFormMixin, validate_work_text
 
 from .assignment_rules import available_technicians
 from .models import WorkOrder
@@ -338,7 +338,7 @@ class EditWorkOrderForm(BootstrapFormMixin, forms.Form):
     def clean_description(self):
         description = (self.cleaned_data.get("description") or "").strip()
         if description:
-            validate_alphabetical_description(description, field_label="Description")
+            validate_work_text(description, field_label="Description")
         return description
 
 
@@ -537,7 +537,7 @@ class ReassignForm(AssignForm):
         reason = (self.cleaned_data.get("reason") or "").strip()
         if not reason:
             raise forms.ValidationError("Reason for reassignment is mandatory.")
-        validate_alphabetical_description(reason, field_label="Reason for reassignment")
+        validate_work_text(reason, field_label="Reason for reassignment")
         return reason
 
 
@@ -546,7 +546,7 @@ class ReasonForm(BootstrapFormMixin, forms.Form):
 
     def clean_reason(self):
         reason = (self.cleaned_data.get("reason") or "").strip()
-        validate_alphabetical_description(reason, field_label="Reason")
+        validate_work_text(reason, field_label="Reason")
         return reason
 
 
@@ -557,7 +557,7 @@ class WorkUpdateForm(BootstrapFormMixin, forms.Form):
 
     def clean_update(self):
         update = (self.cleaned_data.get("update") or "").strip()
-        validate_alphabetical_description(update, field_label="Work update")
+        validate_work_text(update, field_label="Work update")
         return update
 
 
@@ -575,7 +575,7 @@ class CompleteForm(BootstrapFormMixin, forms.Form):
 
     def clean_resolution_notes(self):
         resolution_notes = (self.cleaned_data.get("resolution_notes") or "").strip()
-        validate_alphabetical_description(resolution_notes, field_label="Resolution notes")
+        validate_work_text(resolution_notes, field_label="Resolution notes")
         return resolution_notes
 
 
@@ -597,7 +597,7 @@ class ReviewForm(BootstrapFormMixin, forms.Form):
     def clean_notes(self):
         notes = (self.cleaned_data.get("notes") or "").strip()
         if notes:
-            validate_alphabetical_description(notes, field_label="Review notes")
+            validate_work_text(notes, field_label="Review notes")
         return notes
 
 
@@ -608,7 +608,7 @@ class ClosureCommentForm(BootstrapFormMixin, forms.Form):
 
     def clean_comment(self):
         comment = (self.cleaned_data.get("comment") or "").strip()
-        validate_alphabetical_description(comment, field_label="Comment")
+        validate_work_text(comment, field_label="Comment")
         return comment
 
 
@@ -688,7 +688,7 @@ class LaborForm(BootstrapFormMixin, forms.Form):
 
     def clean_description(self):
         description = (self.cleaned_data.get("description") or "").strip()
-        validate_alphabetical_description(description, field_label="Work performed")
+        validate_work_text(description, field_label="Work performed")
         return description
 
 
@@ -705,7 +705,7 @@ class MaterialForm(BootstrapFormMixin, forms.Form):
     def clean_notes(self):
         notes = (self.cleaned_data.get("notes") or "").strip()
         if notes:
-            validate_alphabetical_description(notes, field_label="Usage notes")
+            validate_work_text(notes, field_label="Usage notes")
         return notes
 
 
@@ -716,5 +716,5 @@ class EvidenceForm(BootstrapFormMixin, forms.Form):
     def clean_description(self):
         description = (self.cleaned_data.get("description") or "").strip()
         if description:
-            validate_alphabetical_description(description, field_label="Description")
+            validate_work_text(description, field_label="Description")
         return description

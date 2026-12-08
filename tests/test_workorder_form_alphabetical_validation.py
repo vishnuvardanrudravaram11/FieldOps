@@ -2,7 +2,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from apps.ui.forms import validate_alphabetical_description
+from apps.ui.forms import validate_work_text
 from apps.workorders.forms import (
     ClosureCommentForm,
     CompleteForm,
@@ -19,30 +19,28 @@ from apps.workorders.serializers import (
 )
 
 
-def test_validate_alphabetical_description_helper():
-    # Digits must be rejected
+def test_validate_work_text_helper():
+    # Pure digits must be rejected
     with pytest.raises(ValidationError) as exc:
-        validate_alphabetical_description("655555555557", "Work performed")
+        validate_work_text("655555555557", "Work performed")
     assert "Work performed must contain only alphabetical characters and cannot contain numbers." in str(exc.value)
-
-    with pytest.raises(ValidationError) as exc:
-        validate_alphabetical_description("5454545454ffffd", "Resolution notes")
-    assert "Resolution notes must contain only alphabetical characters and cannot contain numbers." in str(exc.value)
 
     # Pure symbols/punctuation with no letters must be rejected
     with pytest.raises(ValidationError) as exc:
-        validate_alphabetical_description("--- ...", "Comment")
+        validate_work_text("--- ...", "Comment")
     assert "Comment must contain alphabetical text." in str(exc.value)
 
-    # Valid text with spaces and punctuation must pass
+    # Valid text with spaces, digits (part numbers/times), and punctuation must pass
     valid_texts = [
         "Work completed properly and verified.",
         "Inspection complete; equipment is safe and operating correctly.",
         "Re-aligned motor's coupling (checked & tested).",
         "Diagnostic findings: zero leakage detected, pressure normal!",
+        "Replaced bearing 6205 at 14:30",
+        "Inspected 3 pumps, 2 hrs",
     ]
     for text in valid_texts:
-        assert validate_alphabetical_description(text) == text
+        assert validate_work_text(text) == text
 
 
 def test_labor_form_alphabetical_validation():
@@ -56,14 +54,13 @@ def test_labor_form_alphabetical_validation():
     assert "description" in form_bad.errors
     assert "Work performed must contain only alphabetical characters and cannot contain numbers." in str(form_bad.errors["description"])
 
-    # Alphanumeric with numbers rejected
+    # Realistic alphanumeric with numbers accepted (DEF-012)
     form_alpha_num = LaborForm(data={
         "started_at": "2026-11-05T10:00",
         "ended_at": "2026-11-05T12:00",
         "description": "Replaced pump 2 motor",
     })
-    assert not form_alpha_num.is_valid()
-    assert "description" in form_alpha_num.errors
+    assert form_alpha_num.is_valid(), form_alpha_num.errors
 
     # Valid alphabetical description accepted
     form_good = LaborForm(data={
@@ -87,27 +84,33 @@ def test_work_update_form_alphabetical_validation():
 
 
 def test_complete_form_alphabetical_validation():
-    # Mixed numbers rejected
-    form_bad = CompleteForm(data={"resolution_notes": "5454545454545454545454fffffffffffd"})
+    # Pure numbers rejected
+    form_bad = CompleteForm(data={"resolution_notes": "5454545454545454545454"})
     assert not form_bad.is_valid()
     assert "resolution_notes" in form_bad.errors
     assert "Resolution notes must contain only alphabetical characters and cannot contain numbers." in str(form_bad.errors["resolution_notes"])
 
-    # Alphabetical accepted
+    # Alphabetical and mixed alphanumeric accepted
     form_good = CompleteForm(data={"resolution_notes": "Inspection complete; equipment is safe and operating correctly."})
     assert form_good.is_valid(), form_good.errors
 
+    form_mixed = CompleteForm(data={"resolution_notes": "Replaced bearing 6205 and tested at 14:30."})
+    assert form_mixed.is_valid(), form_mixed.errors
+
 
 def test_closure_comment_form_alphabetical_validation():
-    # Mixed numbers rejected
-    form_bad = ClosureCommentForm(data={"comment": "455555555555dffffffffff"})
+    # Pure numbers rejected
+    form_bad = ClosureCommentForm(data={"comment": "455555555555"})
     assert not form_bad.is_valid()
     assert "comment" in form_bad.errors
     assert "Comment must contain only alphabetical characters and cannot contain numbers." in str(form_bad.errors["comment"])
 
-    # Alphabetical accepted
+    # Alphabetical and mixed alphanumeric accepted
     form_good = ClosureCommentForm(data={"comment": "Supervisor approved repair and closed order."})
     assert form_good.is_valid(), form_good.errors
+
+    form_mixed = ClosureCommentForm(data={"comment": "Verified WO-1234 repair and closed order."})
+    assert form_mixed.is_valid(), form_mixed.errors
 
 
 def test_reason_form_alphabetical_validation():
@@ -123,22 +126,25 @@ def test_reason_form_alphabetical_validation():
 
 
 def test_review_form_alphabetical_validation():
-    # Notes with digits rejected
-    form_bad = ReviewForm(data={"notes": "Inspection step 3 failed"})
+    # Pure numbers rejected
+    form_bad = ReviewForm(data={"notes": "123456"})
     assert not form_bad.is_valid()
     assert "notes" in form_bad.errors
     assert "Review notes must contain only alphabetical characters and cannot contain numbers." in str(form_bad.errors["notes"])
 
-    # Alphabetical accepted
+    # Alphabetical and mixed alphanumeric accepted
     form_good = ReviewForm(data={"notes": "Reviewed and approved by operations supervisor."})
     assert form_good.is_valid(), form_good.errors
+
+    form_mixed = ReviewForm(data={"notes": "Inspection step 3 verified and approved."})
+    assert form_mixed.is_valid(), form_mixed.errors
 
 
 def test_material_form_notes_alphabetical_validation():
     form_bad = MaterialForm(data={
         "item_name": "Bearing Seal",
         "quantity": 1,
-        "notes": "Installed in unit 2",
+        "notes": "987654",
     })
     assert not form_bad.is_valid()
     assert "notes" in form_bad.errors
@@ -151,31 +157,38 @@ def test_material_form_notes_alphabetical_validation():
     })
     assert form_good.is_valid(), form_good.errors
 
+    form_mixed = MaterialForm(data={
+        "item_name": "Bearing Seal",
+        "quantity": 1,
+        "notes": "Installed in unit 2",
+    })
+    assert form_mixed.is_valid(), form_mixed.errors
+
 
 def test_serializers_alphabetical_validation():
     # Complete serializer
-    ser_bad_complete = WorkOrderCompleteSerializer(data={"resolution_notes": "Repaired 10 units properly."})
+    ser_bad_complete = WorkOrderCompleteSerializer(data={"resolution_notes": "12345678901"})
     assert not ser_bad_complete.is_valid()
     assert "resolution_notes" in ser_bad_complete.errors
 
-    ser_good_complete = WorkOrderCompleteSerializer(data={"resolution_notes": "Repaired and aligned components properly."})
+    ser_good_complete = WorkOrderCompleteSerializer(data={"resolution_notes": "Repaired 10 units properly."})
     assert ser_good_complete.is_valid(), ser_good_complete.errors
 
     # Closure serializer
-    ser_bad_close = ClosureCommentSerializer(data={"comment": "Close order 123"})
+    ser_bad_close = ClosureCommentSerializer(data={"comment": "12345"})
     assert not ser_bad_close.is_valid()
     assert "comment" in ser_bad_close.errors
 
-    ser_good_close = ClosureCommentSerializer(data={"comment": "Close order approved and verified."})
+    ser_good_close = ClosureCommentSerializer(data={"comment": "Close order 123"})
     assert ser_good_close.is_valid(), ser_good_close.errors
 
     # Labor serializer
     today = timezone.localdate().isoformat()
-    ser_bad_labor = LaborInputSerializer(data={"work_date": today, "hours": "2.00", "description": "Overhaul 2 pumps"})
+    ser_bad_labor = LaborInputSerializer(data={"work_date": today, "hours": "2.00", "description": "1234567"})
     assert not ser_bad_labor.is_valid()
     assert "description" in ser_bad_labor.errors
 
-    ser_good_labor = LaborInputSerializer(data={"work_date": today, "hours": "2.00", "description": "Overhaul pump impeller and replace gasket"})
+    ser_good_labor = LaborInputSerializer(data={"work_date": today, "hours": "2.00", "description": "Overhaul 2 pumps"})
     assert ser_good_labor.is_valid(), ser_good_labor.errors
 
 

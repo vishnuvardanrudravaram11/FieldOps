@@ -801,6 +801,8 @@ def add_comment(
     from apps.core.exceptions import ValidationFailed
     from apps.ui.utils import is_client_membership
 
+    if body is not None and not isinstance(body, str):
+        raise ValidationFailed("Comment message must be a string.", code="invalid_comment")
     body = (body or "").strip()
     if not body:
         raise ValidationFailed("Comment message cannot be empty.", code="empty_comment")
