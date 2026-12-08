@@ -53,16 +53,31 @@ def _authenticate_request(request):
         token_str = auth_header[7:].strip()
 
     if token_str:
+        from rest_framework.exceptions import AuthenticationFailed
+        from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+
+        from apps.accounts.auth import FieldOpsJWTAuthentication
+
         try:
-            from rest_framework_simplejwt.authentication import JWTAuthentication
-            jwt_auth = JWTAuthentication()
+            jwt_auth = FieldOpsJWTAuthentication()
             validated_token = jwt_auth.get_validated_token(token_str)
             user = jwt_auth.get_user(validated_token)
-            if user and user.is_active:
-                request.user = user
-                _ensure_membership(request)
-        except Exception:
-            pass
+        except (InvalidToken, TokenError, AuthenticationFailed) as exc:
+            logger.debug("JWT authentication rejected on file request: %s", exc)
+            return
+        if user and user.is_active:
+            request.user = user
+
+
+def _authorize_attachment(membership, att: Attachment) -> None:
+    """Enforce per-attachment object-scope checker or fallback RBAC read permission."""
+    checker = access.checker_for(f"{att.content_type.app_label}.{att.content_type.model}")
+    if checker is not None:
+        target = att.target
+        if target is None or not access.allowed(checker, membership, target, att):
+            raise Http404  # out of scope looks the same as absent
+    elif att.read_permission and not rbac.has_permission(membership, att.read_permission):
+        raise PermissionDenied
 
 
 @require_GET
@@ -85,13 +100,7 @@ def download(request, pk):
         att = Attachment.objects.for_organization(request.organization).get(pk=uuid.UUID(str(pk)))
     except (Attachment.DoesNotExist, ValueError) as exc:
         raise Http404 from exc
-    checker = access.checker_for(f"{att.content_type.app_label}.{att.content_type.model}")
-    if checker is not None:
-        target = att.target
-        if target is None or not access.allowed(checker, request.membership, target, att):
-            raise Http404  # out of scope looks the same as absent
-    elif att.read_permission and not rbac.has_permission(request.membership, att.read_permission):
-        raise PermissionDenied
+    _authorize_attachment(request.membership, att)
     try:
         file_handle = att.file.open("rb")
     except FileNotFoundError as exc:
@@ -146,10 +155,18 @@ def protected_media_serve(request, path, document_root=None, show_indexes=False)
         except ValueError as exc:
             raise Http404("Invalid organization identifier in media path.") from exc
 
-        _ensure_membership(request, org_hint=str(target_org_uuid))
-
         if not request.user.is_superuser and not getattr(request.user, "is_platform_admin", False):
+            _ensure_membership(request, org_hint=str(target_org_uuid))
             if request.membership is None or request.membership.organization_id != target_org_uuid:
                 raise PermissionDenied("You do not have permission to access media for this organization.")
+            canonical_path = "/".join(parts)
+            att = (
+                Attachment.objects.for_organization(request.organization)
+                .select_related("content_type")
+                .filter(file=canonical_path)
+                .first()
+            )
+            if att is not None:
+                _authorize_attachment(request.membership, att)
 
     return django_static_serve(request, path, document_root=document_root, show_indexes=show_indexes)

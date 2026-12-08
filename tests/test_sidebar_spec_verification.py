@@ -7,7 +7,7 @@ from apps.ui.context_processors import _build_tenant_nav, shell
 
 
 @pytest.mark.django_db
-def test_verify_all_roles_sidebar_menus(org_a, make_member, owner_a):
+def test_verify_all_roles_sidebar_menus(org_a, make_member, owner_a, tmp_path):
     factory = RequestFactory()
 
     # Define the expected specification from the user's prompt:
@@ -117,7 +117,9 @@ def test_verify_all_roles_sidebar_menus(org_a, make_member, owner_a):
     }
 
     import json
-    with open("sidebar_audit_results.json", "w") as f:
+
+    audit_path = tmp_path / "sidebar_audit_results.json"
+    with open(audit_path, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
 
     assert len(results) >= 12
