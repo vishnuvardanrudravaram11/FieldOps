@@ -1,10 +1,15 @@
+import re
+import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
+from django.contrib.staticfiles.storage import staticfiles_storage
+from django.core.management import call_command
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -330,3 +335,67 @@ def test_manifest_static_storage_and_landing_video_deferred(client):
     js_src = js_path.read_text(encoding="utf-8")
     assert "startShowcaseVideo" in js_src
     assert "source[data-src]" in js_src
+
+
+def _collect_literal_static_refs(src_root: Path) -> set[str]:
+    """Extract literal static asset paths referenced in templates, JS, and catalog data."""
+    from apps.ui import public_catalog
+
+    refs: set[str] = set()
+    tpl_re = re.compile(r"\{%\s*static\s+['\"]([^'\"]+)['\"]\s*%\}")
+    py_re = re.compile(r"\bstatic\(\s*['\"]([^'\"]+)['\"]\s*\)")
+    url_re = re.compile(r"""['"]/static/([^'"?#]+)['"]""")
+
+    for base_dir in (src_root / "templates", src_root / "static" / "js"):
+        for path in base_dir.rglob("*"):
+            if path.is_file():
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                refs.update(tpl_re.findall(text))
+                refs.update(m for m in url_re.findall(text) if not m.endswith("/"))
+
+    for path in (src_root / "apps").rglob("*.py"):
+        refs.update(py_re.findall(path.read_text(encoding="utf-8", errors="ignore")))
+
+    for attr in dir(public_catalog):
+        obj = getattr(public_catalog, attr)
+        if isinstance(obj, dict):
+            for item in obj.values():
+                if isinstance(item, dict) and "image_path" in item:
+                    refs.add(item["image_path"])
+    return refs
+
+
+def test_manifest_static_assets_resolve_and_render(client, tmp_path):
+    """All referenced static assets must exist in the production manifest and be tracked in Git."""
+    src_root = Path(base_settings.BASE_DIR)
+    repo_root = src_root.parent
+    refs = _collect_literal_static_refs(src_root)
+    assert refs
+
+    with override_settings(STATIC_ROOT=str(tmp_path), STORAGES=base_settings.STORAGES):
+        call_command("collectstatic", interactive=False, clear=True, verbosity=0)
+
+        missing_manifest = []
+        for ref in sorted(refs):
+            try:
+                staticfiles_storage.url(ref)
+            except ValueError as exc:
+                missing_manifest.append((ref, str(exc)))
+        assert not missing_manifest, f"Missing staticfiles manifest entries: {missing_manifest}"
+
+        resp_home = client.get("/")
+        assert resp_home.status_code == 200
+        resp_missing = client.get("/favicon.ico")
+        assert resp_missing.status_code == 404
+
+    if (repo_root / ".git").exists():
+        tracked = {
+            line.removeprefix("src/static/")
+            for line in subprocess.check_output(
+                ["git", "ls-files", "src/static"], cwd=repo_root, text=True
+            ).splitlines()
+        }
+        untracked = sorted(
+            ref for ref in refs if (src_root / "static" / ref).exists() and ref not in tracked
+        )
+        assert not untracked, f"Static assets exist locally but are not tracked in Git: {untracked}"
