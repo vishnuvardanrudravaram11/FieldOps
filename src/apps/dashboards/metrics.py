@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from apps.assets.models import Asset
@@ -602,16 +603,28 @@ def compute_sla_breaches(organization: Organization, sites: list[Site], start_dt
         breached_at__gte=start_dt,
         breached_at__lte=end_dt,
     )
-    total_breaches = breaches.count()
-    open_breaches = breaches.filter(status=SLABreach.Status.OPEN).count()
-    response_breaches = breaches.filter(target_kind="RESPONSE").count()
-    resolution_breaches = breaches.filter(target_kind="RESOLUTION").count()
+    breach_agg = breaches.order_by().aggregate(
+        total_breaches=Count("id"),
+        open_breaches=Count("id", filter=Q(status=SLABreach.Status.OPEN)),
+        response_breaches=Count("id", filter=Q(target_kind="RESPONSE")),
+        resolution_breaches=Count("id", filter=Q(target_kind="RESOLUTION")),
+    )
+    total_breaches = breach_agg["total_breaches"] or 0
+    open_breaches = breach_agg["open_breaches"] or 0
+    response_breaches = breach_agg["response_breaches"] or 0
+    resolution_breaches = breach_agg["resolution_breaches"] or 0
 
-    from collections import defaultdict
-    day_counts = defaultdict(int)
-    for b_dt in breaches.values_list("breached_at", flat=True):
-        if b_dt:
-            day_counts[b_dt.date().isoformat()] += 1
+    day_counts = {
+        row["day"].isoformat(): row["n"]
+        for row in (
+            breaches.order_by()
+            .filter(breached_at__isnull=False)
+            .annotate(day=TruncDate("breached_at", tzinfo=datetime.UTC))
+            .values("day")
+            .annotate(n=Count("id"))
+        )
+        if row["day"]
+    }
     trend = []
     curr = start_dt.date()
     end_date = end_dt.date()
@@ -647,20 +660,21 @@ def compute_sla_breaches(organization: Organization, sites: list[Site], start_dt
 
 def compute_work_completion_trend(queryset, start_dt: datetime.datetime, end_dt: datetime.datetime) -> list[dict[str, Any]]:
     """Aggregate completed work orders into daily (<=31d) or weekly (>31d) buckets across the reporting window."""
-    from collections import defaultdict
-
-    completed_dates = queryset.filter(
-        status__in=COMPLETED_WORK_ORDER_STATUSES,
-        completed_at__gte=start_dt,
-        completed_at__lte=end_dt,
-    ).values_list("completed_at", flat=True)
-
-    day_counts: dict[datetime.date, int] = defaultdict(int)
-    for ts in completed_dates:
-        if not ts:
-            continue
-        ts_utc = ts.astimezone(datetime.UTC) if timezone.is_aware(ts) else ts
-        day_counts[ts_utc.date()] += 1
+    day_counts: dict[datetime.date, int] = {
+        row["day"]: row["n"]
+        for row in (
+            queryset.order_by()
+            .filter(
+                status__in=COMPLETED_WORK_ORDER_STATUSES,
+                completed_at__gte=start_dt,
+                completed_at__lte=end_dt,
+            )
+            .annotate(day=TruncDate("completed_at", tzinfo=datetime.UTC))
+            .values("day")
+            .annotate(n=Count("id"))
+        )
+        if row["day"]
+    }
 
     start_date = start_dt.date()
     end_date = end_dt.date()

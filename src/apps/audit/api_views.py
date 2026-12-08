@@ -1,5 +1,6 @@
 import uuid
 
+from django.db.models import Count
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, viewsets
@@ -105,16 +106,19 @@ class AuditLogViewSet(TenantAPIMixin, viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=["get"])
     def reports(self, request):
         """Compliance report categories and count summary."""
-        base_qs = selectors.visible_logs(request.membership, request.organization)
-        reports_list = []
-        for key, (label, desc, q_expr) in selectors.CATEGORIES.items():
-            cnt = base_qs.filter(q_expr).count()
-            reports_list.append({
+        base_qs = selectors.visible_logs(request.membership, request.organization).order_by()
+        agg = base_qs.aggregate(
+            **{f"cat_{key}": Count("id", filter=q_expr) for key, (_label, _desc, q_expr) in selectors.CATEGORIES.items()}
+        )
+        reports_list = [
+            {
                 "category": key,
                 "label": label,
                 "description": desc,
-                "event_count": cnt,
-            })
+                "event_count": agg[f"cat_{key}"] or 0,
+            }
+            for key, (label, desc, _q_expr) in selectors.CATEGORIES.items()
+        ]
         return Response({"reports": reports_list})
 
     @extend_schema(parameters=FILTER_PARAMS + [query_param("export_format", "csv | xlsx | pdf (default csv)")],

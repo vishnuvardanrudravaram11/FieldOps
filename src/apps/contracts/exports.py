@@ -680,8 +680,8 @@ def build_single_warranty_pdf(agreement, org, *, actor=None) -> bytes:
     story.append(Spacer(1, 10))
 
     # 4. Section: Covered Assets
-    story.append(Paragraph(f"2. Covered Assets ({agreement.covered_assets.count()})", section_h_style))
     covered_links = list(agreement.covered_assets.select_related("asset__site", "asset__zone").all())
+    story.append(Paragraph(f"2. Covered Assets ({len(covered_links)})", section_h_style))
     if covered_links:
         asset_headers = ["Asset ID / Tag", "Asset Name", "Manufacturer", "Model", "Serial Number", "Status"]
         asset_table_data = [[Paragraph(h, table_hdr_style) for h in asset_headers]]
@@ -752,7 +752,8 @@ def build_single_warranty_pdf(agreement, org, *, actor=None) -> bytes:
         agreement.checks.select_related("work_order", "asset", "checked_by")
         .order_by("-created_at")[:20]
     )
-    story.append(Paragraph(f"4. Warranty Claim &amp; Eligibility Check History ({agreement.checks.count()})", section_h_style))
+    checks_count = len(checks) if len(checks) < 20 else agreement.checks.count()
+    story.append(Paragraph(f"4. Warranty Claim &amp; Eligibility Check History ({checks_count})", section_h_style))
     if checks:
         claim_headers = ["Work Order #", "Asset Tag", "Work Type", "Date", "Status", "Reason / Defect Description", "Checked By"]
         claim_table_data = [[Paragraph(h, table_hdr_style) for h in claim_headers]]
@@ -880,7 +881,7 @@ def export_agreements_csv(qs, org) -> HttpResponse:
     ])
     today = datetime.date.today()
     for a in qs.select_related("provider", "site", "sla_profile").prefetch_related("covered_assets__asset", "exclusions"):
-        assets_count = a.covered_assets.count()
+        assets_count = len(a.covered_assets.all())
         exclusions = ", ".join(e.get_work_type_display() if hasattr(e, "get_work_type_display") else e.work_type for e in a.exclusions.all())
         writer.writerow([
             a.reference,
