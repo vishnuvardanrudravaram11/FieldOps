@@ -840,19 +840,16 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
+    const triggerEvents = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'];
     const scheduleShowcaseLoad = () => {
-      if ('requestIdleCallback' in window) {
-        window.requestIdleCallback(startShowcaseVideo, { timeout: 1500 });
-      } else {
-        window.setTimeout(startShowcaseVideo, 200);
-      }
+      triggerEvents.forEach((evt) => window.removeEventListener(evt, scheduleShowcaseLoad));
+      startShowcaseVideo();
     };
 
-    if (document.readyState === 'complete') {
-      scheduleShowcaseLoad();
-    } else {
-      window.addEventListener('load', scheduleShowcaseLoad, { once: true });
-    }
+    triggerEvents.forEach((evt) => {
+      window.addEventListener(evt, scheduleShowcaseLoad, { once: true, passive: true });
+    });
+    showcaseVideo.addEventListener('click', scheduleShowcaseLoad, { once: true });
   }
 
 

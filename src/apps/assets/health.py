@@ -184,9 +184,12 @@ def batch_annotate_assets_health(assets: Iterable[Asset], organization=None) -> 
     pks = [a.pk for a in asset_list]
     org_id = getattr(organization, "pk", organization) or getattr(asset_list[0], "organization_id", None)
 
-    qs = ServiceRequest.objects.filter(
-        asset_id__in=pks,
-        status__in=ACTIVE_INCIDENT_STATUSES,
+    qs = (
+        ServiceRequest.objects.filter(
+            asset_id__in=pks,
+            status__in=ACTIVE_INCIDENT_STATUSES,
+        )
+        .only("id", "asset_id", "number", "title", "severity", "service_impact", "status", "occurred_at")
     )
     if org_id:
         qs = qs.filter(organization_id=org_id)

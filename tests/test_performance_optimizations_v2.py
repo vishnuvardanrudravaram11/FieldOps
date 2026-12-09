@@ -7,11 +7,20 @@
 from __future__ import annotations
 
 import datetime
+import gzip
+import importlib.util
+import io
+import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest import mock
 
+import openpyxl
 import pytest
 from axes.models import AccessAttempt, AccessLog
-from django.contrib.auth.hashers import PBKDF2PasswordHasher
+from django.contrib.auth.hashers import Argon2PasswordHasher, PBKDF2PasswordHasher
 from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -23,9 +32,15 @@ from rest_framework.test import APIClient
 
 from apps.accounts.hashers import FieldOpsArgon2PasswordHasher
 from apps.accounts.models import User
+from apps.assets import hierarchy as asset_hierarchy
+from apps.audit import exports as audit_exports
+from apps.audit.models import AuditLog
 from apps.checklists.models import ChecklistItem, ChecklistTemplate, Finding, Inspection, InspectionResponse
 from apps.checklists.workflow import ACTIVE as TEMPLATE_ACTIVE
 from apps.checklists.workflow import COMPLETED as INSPECTION_COMPLETED
+from apps.contracts import exports as contract_exports
+from apps.contracts import services as contract_services
+from apps.contracts.models import CoverageAgreement
 from apps.files import services as file_services
 from apps.incidents import services as incident_services
 from apps.maintenance.models import MaintenancePlan, MaintenanceSchedule
@@ -512,3 +527,290 @@ class TestArgon2PasswordHasher:
         # Subsequent login with upgraded Argon2id hash succeeds cleanly.
         ok2 = client.post("/api/v1/auth/token/", {"email": user.email, "password": PASSWORD}, format="json")
         assert ok2.status_code == 200, ok2.data
+
+
+class TestGZipCompressionMiddleware:
+    def test_gzip_middleware_ordered_after_whitenoise(self):
+        mw = base_settings.MIDDLEWARE
+        assert "django.middleware.gzip.GZipMiddleware" in mw
+        assert "whitenoise.middleware.WhiteNoiseMiddleware" in mw
+        assert mw.index("django.middleware.gzip.GZipMiddleware") == (
+            mw.index("whitenoise.middleware.WhiteNoiseMiddleware") + 1
+        )
+
+    def test_public_html_and_audit_csv_export_gzip_compressed(self, client, org_a, owner_a, as_user):
+        raw_home = client.get("/")
+        assert raw_home.status_code == 200
+        assert not raw_home.headers.get("Content-Encoding")
+
+        gz_home = client.get("/", HTTP_ACCEPT_ENCODING="gzip")
+        assert gz_home.status_code == 200
+        assert gz_home.headers.get("Content-Encoding") == "gzip"
+        assert "Accept-Encoding" in gz_home.headers.get("Vary", "")
+        assert len(gz_home.content) < len(raw_home.content) * 0.5
+        decompressed_home = gzip.decompress(gz_home.content)
+        assert decompressed_home.startswith(b"<!doctype html>")
+        assert b"FieldOps Nexus" in decompressed_home
+
+        AuditLog.objects.bulk_create([
+            AuditLog(
+                organization=org_a,
+                actor=owner_a,
+                actor_email=owner_a.email,
+                action="asset.viewed",
+                target_type="asset",
+                target_repr=f"ASSET-{i:04d}",
+                metadata={"index": i, "payload": "compressed-audit-row-data"},
+            )
+            for i in range(40)
+        ])
+
+        api_client = as_user(owner_a, org_a)
+        raw_csv = api_client.get("/api/v1/audit-logs/export/?export_format=csv")
+        assert raw_csv.status_code == 200
+        gz_csv = api_client.get(
+            "/api/v1/audit-logs/export/?export_format=csv",
+            HTTP_ACCEPT_ENCODING="gzip",
+        )
+        assert gz_csv.status_code == 200
+        assert gz_csv.headers.get("Content-Encoding") == "gzip"
+        assert len(gz_csv.content) < len(raw_csv.content) * 0.6
+        decompressed_csv = gzip.decompress(gz_csv.content)
+        assert b"compressed-audit-row-data" in decompressed_csv
+        assert b"ASSET-0039" in decompressed_csv
+
+
+class TestExportPerformanceAndIntegrity:
+    def test_audit_bulk_xlsx_and_pdf_fast_and_preserve_safety(self, org_a, owner_a):
+        AuditLog.objects.bulk_create([
+            AuditLog(
+                organization=org_a,
+                actor=owner_a,
+                actor_email=owner_a.email,
+                action="work_order.updated" if i else "formula.test",
+                target_type="work_order",
+                target_repr="=CMD('calc')" if i == 0 else f"WO-{i:04d}",
+                metadata={"step": i, "note": "Long telemetry event payload " * 3},
+            )
+            for i in range(300)
+        ])
+        qs = AuditLog.objects.filter(organization=org_a).order_by("-created_at")
+
+        expected_rows = qs.count()
+        t0 = time.perf_counter()
+        exp_xlsx = audit_exports.build("xlsx", qs, org_a, actor=owner_a)
+        xlsx_sec = time.perf_counter() - t0
+        assert xlsx_sec < 2.0, f"300-row audit XLSX took {xlsx_sec:.2f}s"
+
+        wb = openpyxl.load_workbook(io.BytesIO(exp_xlsx.body), read_only=True)
+        try:
+            assert "Audit" in wb.sheetnames
+            ws = wb["Audit"]
+            data_rows = list(ws.iter_rows(values_only=True))
+            assert len(data_rows) == expected_rows + 1
+            targets = {str(cell) for row in data_rows[1:] for cell in row if cell is not None}
+            assert "'=CMD('calc')" in targets
+        finally:
+            wb.close()
+
+        t1 = time.perf_counter()
+        exp_pdf = audit_exports.build("pdf", qs, org_a, actor=owner_a)
+        pdf_sec = time.perf_counter() - t1
+        assert pdf_sec < 2.0, f"300-row audit PDF took {pdf_sec:.2f}s"
+        assert exp_pdf.body.startswith(b"%PDF-")
+
+    def test_contract_bulk_xlsx_and_pdf_fast_paths(self, org_a, site_a1, make_asset, owner_a):
+        provider = contract_services.create_provider(org_a, name="Fast Provider", actor=owner_a)
+        for i in range(2):
+            asset = make_asset(org_a, site_a1, f"FAST-PUMP-{i}", name=f"Fast Pump {i}")
+            contract_services.create_agreement(
+                org_a,
+                kind="WARRANTY",
+                reference=f"FAST-WAR-{i}",
+                title=f"Fast Warranty {i}",
+                provider=provider,
+                site=site_a1,
+                assets=[asset],
+                start_date=datetime.date(2026, 1, 1),
+                end_date=datetime.date(2026, 12, 31),
+                terms="Standard warranty coverage.",
+                actor=owner_a,
+            )
+        qs = CoverageAgreement.objects.filter(organization=org_a).order_by("reference")
+        sample_rows = contract_exports.rows_for(qs, org_a)
+        rows = sample_rows * 150  # 300 rows exercises write_only XLSX + chunked PDF
+        meta = {
+            "organization": org_a.name,
+            "exported_by": owner_a.email,
+            "filters": "none",
+            "count": str(len(rows)),
+        }
+
+        t0 = time.perf_counter()
+        xlsx_bytes = contract_exports._build_bulk_xlsx(rows, meta)
+        xlsx_sec = time.perf_counter() - t0
+        assert xlsx_sec < 2.0, f"300-row contract XLSX took {xlsx_sec:.2f}s"
+        wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes))
+        try:
+            assert "Warranty Details" in wb.sheetnames
+            assert "Export Information" in wb.sheetnames
+            ws = wb["Warranty Details"]
+            assert ws.freeze_panes == "A2"
+            assert ws.max_row == len(rows) + 1
+        finally:
+            wb.close()
+
+        t1 = time.perf_counter()
+        pdf_bytes = contract_exports._build_bulk_pdf(rows, meta, org_a)
+        pdf_sec = time.perf_counter() - t1
+        assert pdf_sec < 2.0, f"300-row contract PDF took {pdf_sec:.2f}s"
+        assert pdf_bytes.startswith(b"%PDF-")
+
+
+class TestPublicHeroLCPAndDeferredVideo:
+    def test_landing_video_waits_for_user_interaction(self):
+        js_path = Path(base_settings.BASE_DIR) / "static" / "js" / "public.js"
+        js_text = js_path.read_text(encoding="utf-8")
+        assert "startShowcaseVideo" in js_text
+        assert "source[data-src]" in js_text
+        assert "setTimeout(startShowcaseVideo" not in js_text
+        assert "requestIdleCallback(startShowcaseVideo" not in js_text
+        assert "pointerdown" in js_text
+
+    def test_public_hero_pages_preload_lcp_and_unblock_detail_paint(self, client):
+        logo_path = Path(base_settings.BASE_DIR) / "static" / "images" / "fieldops-logo.webp"
+        assert logo_path.stat().st_size < 60_000
+
+        for path, asset in [
+            ("/", "fieldops-workflow-visual.webp"),
+            ("/features/", "workflow-field-operations.webp"),
+            ("/about/", "about_hero.webp"),
+            ("/resources/", "resources_hero.webp"),
+        ]:
+            resp = client.get(path)
+            assert resp.status_code == 200
+            html = resp.content.decode("utf-8")
+            assert 'rel="preload" as="image"' in html
+            assert asset in html
+            assert 'fetchpriority="high"' in html
+
+        detail_tpl = (Path(base_settings.BASE_DIR) / "templates" / "public" / "detail.html").read_text(
+            encoding="utf-8"
+        )
+        assert '<h1 class="fx-detail-title">' in detail_tpl
+        assert '<div class="fx-detail-image-card" data-hero-interactive-image>' in detail_tpl
+        assert 'fetchpriority="high"' in detail_tpl
+
+
+class TestAssetHierarchyTightQueryBudget:
+    def test_hierarchy_hub_query_count_tight(self, client, org_a, site_a1, make_category, make_asset, owner_a):
+        cat = make_category(org_a, "Turbines")
+        roots = []
+        for idx in range(4):
+            root = make_asset(org_a, site_a1, f"H-ROOT-{idx}", category=cat)
+            for j in range(3):
+                child = make_asset(org_a, site_a1, f"H-COMP-{idx}-{j}", category=cat)
+                asset_hierarchy.add_component(parent=root, child=child, actor=owner_a)
+            roots.append(root)
+
+        client.force_login(owner_a)
+        client.get(f"/app/assets/hierarchy/?root={roots[0].pk}")  # warm session & caches
+
+        with CaptureQueriesContext(connection) as ctx:
+            resp = client.get(f"/app/assets/hierarchy/?root={roots[0].pk}")
+        assert resp.status_code == 200
+        non_sp = [
+            q for q in ctx.captured_queries
+            if not q["sql"].lstrip().upper().startswith(("SAVEPOINT ", "RELEASE SAVEPOINT "))
+        ]
+        assert len(non_sp) <= 10, f"Expected <= 10 queries on hierarchy hub, executed {len(non_sp)}"
+
+
+class TestCapacityAndArgon2ConcurrencyControls:
+    def test_argon2_semaphore_bounds_concurrent_native_hashing(self, monkeypatch):
+        monkeypatch.setenv("ARGON2_MAX_CONCURRENT", "2")
+        hasher = FieldOpsArgon2PasswordHasher()
+        encoded = hasher.encode(PASSWORD, hasher.salt())
+
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+        real_verify = Argon2PasswordHasher.verify
+
+        def tracked_verify(self_obj, raw_pw, enc):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            try:
+                time.sleep(0.03)
+                return real_verify(self_obj, raw_pw, enc)
+            finally:
+                with lock:
+                    active -= 1
+
+        with mock.patch.object(Argon2PasswordHasher, "verify", autospec=True, side_effect=tracked_verify):
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(
+                    pool.map(
+                        lambda idx: hasher.verify(PASSWORD if idx % 2 == 0 else "WrongPass!", encoded),
+                        range(6),
+                    )
+                )
+
+        assert results == [True, False, True, False, True, False]
+        assert 1 <= peak <= 2
+
+    def test_database_from_url_pooler_and_conn_max_age_env(self, monkeypatch):
+        monkeypatch.delenv("DB_CONN_MAX_AGE", raising=False)
+        monkeypatch.delenv("DB_CONN_HEALTH_CHECKS", raising=False)
+        monkeypatch.delenv("DB_DISABLE_PREPARED_STATEMENTS", raising=False)
+        monkeypatch.delenv("DB_DISABLE_SERVER_SIDE_CURSORS", raising=False)
+
+        session_cfg = base_settings.database_from_url("postgresql://u:p@db.example:5432/app?sslmode=require")
+        assert session_cfg["CONN_MAX_AGE"] == 60
+        assert session_cfg["CONN_HEALTH_CHECKS"] is False
+        assert session_cfg["OPTIONS"] == {"sslmode": "require"}
+        assert "DISABLE_SERVER_SIDE_CURSORS" not in session_cfg
+
+        tx_cfg = base_settings.database_from_url("postgresql://u:p@pooler.example:6543/app")
+        assert tx_cfg["OPTIONS"].get("prepare_threshold") is None
+        assert tx_cfg["DISABLE_SERVER_SIDE_CURSORS"] is True
+
+        monkeypatch.setenv("DB_CONN_MAX_AGE", "120")
+        monkeypatch.setenv("DB_CONN_HEALTH_CHECKS", "true")
+        custom_cfg = base_settings.database_from_url("postgresql://u:p@db.example:5432/app")
+        assert custom_cfg["CONN_MAX_AGE"] == 120
+        assert custom_cfg["CONN_HEALTH_CHECKS"] is True
+
+    def test_render_start_build_children_respects_env_and_defaults(self):
+        script_path = Path(base_settings.BASE_DIR).parent / "scripts" / "render_start.py"
+        spec = importlib.util.spec_from_file_location("render_start", script_path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        default_children = mod.build_children({"PORT": "10000"})
+        web_cmd = default_children["web"]
+        assert web_cmd[web_cmd.index("--workers") + 1] == "1"
+        assert web_cmd[web_cmd.index("--threads") + 1] == "8"
+        assert web_cmd[web_cmd.index("--bind") + 1] == "0.0.0.0:10000"
+
+        scaled = mod.build_children({
+            "PORT": "8000",
+            "WEB_CONCURRENCY": "2",
+            "GUNICORN_THREADS": "12",
+            "GUNICORN_TIMEOUT": "90",
+            "GUNICORN_GRACEFUL_TIMEOUT": "30",
+            "CELERY_POOL": "threads",
+            "CELERY_CONCURRENCY": "2",
+        })
+        assert scaled["web"][scaled["web"].index("--workers") + 1] == "2"
+        assert scaled["web"][scaled["web"].index("--threads") + 1] == "12"
+        assert scaled["web"][scaled["web"].index("--timeout") + 1] == "90"
+        assert scaled["celery"][scaled["celery"].index("--pool") + 1] == "threads"
+        assert scaled["celery"][scaled["celery"].index("--concurrency") + 1] == "2"
+
+        safe_fallback = mod.build_children({"WEB_CONCURRENCY": "invalid", "GUNICORN_THREADS": "-3"})
+        assert safe_fallback["web"][safe_fallback["web"].index("--workers") + 1] == "1"
+        assert safe_fallback["web"][safe_fallback["web"].index("--threads") + 1] == "1"

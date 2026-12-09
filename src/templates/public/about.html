@@ -3,6 +3,11 @@
 
 {% block title %}About &middot; FieldOps Nexus{% endblock %}
 
+{% block extra_css %}
+{{ block.super }}
+<link rel="preload" as="image" href="{% static 'images/about_hero.webp' %}" fetchpriority="high">
+{% endblock %}
+
 {% block public_content %}
 <!-- Hero Section -->
 <section class="position-relative overflow-hidden py-5 text-white" style="background: linear-gradient(180deg, #0B1F3B 0%, #0D2444 50%, #0B1F3B 100%); padding-top: 2.25rem !important; padding-bottom: 5rem !important;">
@@ -31,7 +36,7 @@
 
       <div class="col-lg-6">
         <div class="fx-about-hero-card rounded-4 overflow-hidden border border-secondary border-opacity-25 shadow-lg position-relative" style="background: #0B1F3A;" tabindex="0" role="region" aria-label="FieldOps Nexus Operations Architecture">
-          <img src="{% static 'images/about_hero.webp' %}" alt="FieldOps Nexus Headquarters & Facility Operations" class="fx-about-hero-img w-100 h-100 object-fit-cover" style="min-height: 440px; opacity: 0.97;">
+          <img src="{% static 'images/about_hero.webp' %}" alt="FieldOps Nexus Headquarters & Facility Operations" class="fx-about-hero-img w-100 h-100 object-fit-cover" fetchpriority="high" decoding="async" style="min-height: 440px; opacity: 0.97;">
           <div class="position-absolute bottom-0 start-0 end-0 p-4 pe-none" style="background: linear-gradient(to top, rgba(7,20,38,0.92), transparent); pointer-events: none;">
             <span class="badge mb-2 font-monospace" style="background:#F5C451; color:#0B1F3B;">ENTERPRISE ARCHITECTURE</span>
             <div class="text-white fw-bold">Mission-critical reliability assured</div>

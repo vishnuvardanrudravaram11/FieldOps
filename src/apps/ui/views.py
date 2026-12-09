@@ -157,15 +157,31 @@ def client_register(request):
             email = form.cleaned_data["email"].strip().lower()
             company = form.cleaned_data["company_name"].strip()
             name = form.cleaned_data["full_name"].strip()
+            phone = form.cleaned_data.get("phone", "").strip()
+            facility_address = form.cleaned_data.get("facility_address", "").strip()
+            service_scope = form.cleaned_data.get("service_scope", "").strip()
+
+            from .models import ClientOnboardingRequest
+
+            onboarding_req = ClientOnboardingRequest.objects.create(
+                full_name=name,
+                email=email,
+                phone=phone,
+                company_name=company,
+                facility_address=facility_address,
+                service_scope=service_scope,
+                ip_address=ip,
+            )
             email_domain = email.split("@", 1)[1] if "@" in email else ""
             AuditLog.objects.create(
                 action="portal.client_onboarding_requested",
+                target_id=str(onboarding_req.pk),
                 target_repr=f"Client Request: {company}",
                 metadata={
                     "company_name": company,
                     "email_domain": email_domain,
-                    "has_phone": bool(form.cleaned_data.get("phone", "").strip()),
-                    "has_address": bool(form.cleaned_data.get("facility_address", "").strip()),
+                    "has_phone": bool(phone),
+                    "has_address": bool(facility_address),
                 },
                 ip_address=ip,
             )

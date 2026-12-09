@@ -182,6 +182,25 @@ class TokenRefresh(RefreshThrottleMixin, TokenRefreshView):
     permission_classes: list = []
 
     def post(self, request, *args, **kwargs):
+        raw_refresh = request.data.get("refresh") if hasattr(request, "data") else None
+        if isinstance(raw_refresh, str) and raw_refresh.strip():
+            try:
+                from rest_framework_simplejwt.tokens import RefreshToken
+
+                from .jwt_revocation import is_jti_revoked, is_user_revoked
+
+                token = RefreshToken(raw_refresh.strip(), verify=False)
+                jti = token.get("jti")
+                user_id = token.get("user_id")
+                iat = token.get("iat")
+                if (jti and is_jti_revoked(jti)) or (user_id and iat and is_user_revoked(user_id, iat)):
+                    return Response(
+                        {"detail": "Token has been revoked.", "code": "token_not_valid"},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+            except Exception:
+                pass
+
         response = super().post(request, *args, **kwargs)
         # Ensure rotated refresh token is always present in response when rotation is enabled
         from django.conf import settings

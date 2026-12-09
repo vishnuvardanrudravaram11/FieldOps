@@ -1,4 +1,7 @@
 import os
+import sys
+
+from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F401,F403
 
@@ -42,3 +45,8 @@ for default_host in (
 
 # In Render environment, trust 1 proxy hop to resolve true client IP
 TRUSTED_PROXY_COUNT = int(env('TRUSTED_PROXY_COUNT', '1'))
+
+# F-03: Refuse to run production web/worker processes with an in-memory Celery broker
+_BUILD_OR_CHECK_COMMANDS = {"collectstatic", "check", "makemigrations", "spectacular"}
+if not any(cmd in sys.argv for cmd in _BUILD_OR_CHECK_COMMANDS) and CELERY_BROKER_URL.startswith("memory://"):  # noqa: F405
+    raise ImproperlyConfigured("CELERY_BROKER_URL cannot use memory:// in production.")

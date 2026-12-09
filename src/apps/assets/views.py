@@ -97,7 +97,10 @@ class AssetHierarchyHubView(AssetBase):
         )
 
         roots = list(
-            assets_qs.filter(parent_link__isnull=True)
+            assets_qs.select_related(None)
+            .select_related("site", "category")
+            .defer("description", "attributes")
+            .filter(parent_link__isnull=True)
             .annotate(child_count=Count("child_links", distinct=True))
             .filter(child_count__gt=0)
             .order_by("asset_tag")

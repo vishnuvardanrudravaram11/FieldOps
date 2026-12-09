@@ -162,6 +162,9 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
 
     def form_valid(self, form):
         response = super().form_valid(form)
+        from .jwt_revocation import revoke_all_user_credentials
+
+        revoke_all_user_credentials(form.user, clear_sessions=True)
         audit.record("auth.password_reset", actor=form.user, target=form.user, target_repr=form.user.email,
                      request=self.request)
         messages.success(self.request, "Password updated. Sign in with your new password.")
@@ -174,6 +177,9 @@ class PasswordChangeView(auth_views.PasswordChangeView):
 
     def form_valid(self, form):
         response = super().form_valid(form)
+        from .jwt_revocation import revoke_all_user_credentials
+
+        revoke_all_user_credentials(self.request.user, clear_sessions=False)
         audit.record("auth.password_changed", actor=self.request.user, target=self.request.user,
                      target_repr=self.request.user.email, request=self.request)
         messages.success(self.request, "Password changed.")

@@ -190,3 +190,128 @@ def test_f10_prod_settings_no_wildcard_onrender_trust():
     prod_src = Path("src/config/settings/prod.py").read_text(encoding="utf-8")
     assert "https://*.onrender.com" not in prod_src
     assert '".onrender.com"' not in prod_src
+
+
+
+@pytest.mark.django_db
+def test_new01_client_register_persists_onboarding_request(client):
+    """NEW-01: client_register persists full applicant details in ClientOnboardingRequest."""
+    from django.conf import settings
+
+    from apps.ui.models import ClientOnboardingRequest
+
+    caches["login_throttle" if "login_throttle" in settings.CACHES else "default"].clear()
+    res = client.post(
+        reverse("ui:client_register"),
+        {
+            "full_name": "Alice Smith",
+            "email": "alice@clientcorp.com",
+            "phone": "+15550199999",
+            "company_name": "ClientCorp",
+            "facility_address": "500 Industrial Way",
+            "service_scope": "Chiller PM",
+            "terms_accepted": "on",
+        },
+    )
+    assert res.status_code == 200
+    req = ClientOnboardingRequest.objects.get(email="alice@clientcorp.com")
+    assert req.full_name == "Alice Smith"
+    assert req.company_name == "ClientCorp"
+    assert req.phone == "+15550199999"
+    assert req.facility_address == "500 Industrial Way"
+    assert req.service_scope == "Chiller PM"
+
+
+@pytest.mark.django_db
+def test_new02_refresh_token_rejected_after_password_reset_or_change(client, make_org, api):
+    """NEW-02: Refresh tokens issued before password reset/change are rejected and blacklisted."""
+    from rest_framework_simplejwt.tokens import RefreshToken
+
+    org = make_org("NEW02 Org", "owner@new02.test")
+    owner = User.objects.get(email="owner@new02.test")
+    platform_admin = User.objects.create_user(
+        email="padmin@new02.test", password="Password123!", is_platform_admin=True
+    )
+
+    old_refresh = str(RefreshToken.for_user(owner))
+
+    # Platform admin resets owner password
+    client.force_login(platform_admin)
+    url = reverse("platform_admin:organization_owner_credentials", kwargs={"org_id": org.pk})
+    assert client.post(url, {"new_password": "Str0ng!ResetPass#2026"}).status_code == 302
+
+    res = api.post("/api/v1/auth/token/refresh/", {"refresh": old_refresh}, format="json")
+    assert res.status_code == 401
+
+    # Self-service password change also revokes prior refresh tokens
+    owner_refresh_2 = str(RefreshToken.for_user(owner))
+    client.force_login(owner)
+    pc_res = client.post(
+        reverse("accounts:password_change"),
+        {
+            "old_password": "Str0ng!ResetPass#2026",
+            "new_password1": "Str0ng!ChangedPass#2026",
+            "new_password2": "Str0ng!ChangedPass#2026",
+        },
+    )
+    assert pc_res.status_code == 302
+    assert api.post("/api/v1/auth/token/refresh/", {"refresh": owner_refresh_2}, format="json").status_code == 401
+
+
+def test_new03_stray_favicon_copy_removed():
+    """NEW-03: Duplicate favicon copy.ico must not exist."""
+    from pathlib import Path
+
+    assert not Path("src/static/images/favicon copy.ico").exists()
+
+
+@pytest.mark.django_db
+def test_new04_platform_admin_cannot_read_tenant_media_without_membership(client, make_org):
+    """NEW-04: Superusers/platform admins without org membership are denied tenant media access."""
+    org = make_org("NEW04 Org", "owner@new04.test")
+    padmin = User.objects.create_user(
+        email="padmin@new04.test", password="Password123!", is_platform_admin=True, is_superuser=True
+    )
+    client.force_login(padmin)
+    res = client.get(f"/media/organizations/{org.pk}/attachments/secret.pdf")
+    assert res.status_code == 403
+
+
+def test_new05_manage_load_env_strips_matching_quotes(tmp_path, monkeypatch):
+    """NEW-05: manage.py load_env strips matching single/double quotes."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("manage_mod", "manage.py")
+    manage_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(manage_mod)
+
+    env_file = tmp_path / ".env.test"
+    env_file.write_text('TEST_QUOTED_DB="postgres://u:p@h/db"\nTEST_SINGLE=\'hello\'\n', encoding="utf-8")
+    monkeypatch.delenv("TEST_QUOTED_DB", raising=False)
+    monkeypatch.delenv("TEST_SINGLE", raising=False)
+    manage_mod.load_env(env_file)
+    import os
+
+    assert os.environ["TEST_QUOTED_DB"] == "postgres://u:p@h/db"
+    assert os.environ["TEST_SINGLE"] == "hello"
+
+
+def test_f03_f05_prod_memory_guard_and_live_commit_hash(client, monkeypatch):
+    """F-03 & F-05: prod.py guards against memory:// broker and /health/live/ exposes commit hash when set."""
+    from pathlib import Path
+
+    prod_src = Path("src/config/settings/prod.py").read_text(encoding="utf-8")
+    assert 'CELERY_BROKER_URL.startswith("memory://")' in prod_src
+
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890")
+    res = client.get("/health/live/")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "commit": "abcdef123456"}
+
+
+@pytest.mark.django_db
+def test_f15_is_staff_alone_denied_platform_api(api):
+    """F-15: is_staff=True without is_platform_admin/is_superuser must get 403 on platform API."""
+    staff_only = User.objects.create_user(email="staff@f15.test", password="Password123!", is_staff=True)
+    api.force_authenticate(user=staff_only)
+    assert api.get("/api/v1/platform/organizations/").status_code == 403

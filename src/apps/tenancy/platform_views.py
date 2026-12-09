@@ -225,18 +225,12 @@ def organization_owner_credentials(request, org_id):
     owner_user.set_password(new_password)
     owner_user.save(update_fields=["password"])
 
-    # Revoke active JWTs and Django sessions so old credentials cannot persist
-    from django.contrib.sessions.models import Session
+    # Revoke active JWTs, outstanding refresh tokens, and Django sessions so old credentials cannot persist
     from django.core.mail import send_mail
-    from django.utils import timezone
 
-    from apps.accounts.jwt_revocation import revoke_user_tokens
+    from apps.accounts.jwt_revocation import revoke_all_user_credentials
 
-    revoke_user_tokens(owner_user.pk)
-    owner_uid = str(owner_user.pk)
-    for session in Session.objects.filter(expire_date__gte=timezone.now()):
-        if session.get_decoded().get("_auth_user_id") == owner_uid:
-            session.delete()
+    revoke_all_user_credentials(owner_user, clear_sessions=True)
 
     send_mail(
         subject="FieldOps Nexus: Organization owner password updated",

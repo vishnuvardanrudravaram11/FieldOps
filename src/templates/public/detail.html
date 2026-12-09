@@ -3,6 +3,13 @@
 
 {% block title %}{{ item.title }} &middot; FieldOps Nexus{% endblock %}
 
+{% block extra_css %}
+{{ block.super }}
+{% if item.image_path %}
+<link rel="preload" as="image" href="{% static item.image_path %}" fetchpriority="high">
+{% endif %}
+{% endblock %}
+
 {% block public_content %}
 <!-- =========================================================================
      1. Hero Section (Vercel Reference Standard - Clean Two-Column Layout)
@@ -14,7 +21,7 @@
 
   <div class="container-xl px-4 position-relative z-10">
     <!-- Breadcrumb Navigation -->
-    <nav aria-label="Breadcrumb" class="fx-detail-breadcrumb fx-reveal">
+    <nav aria-label="Breadcrumb" class="fx-detail-breadcrumb">
       <a href="{% url 'ui:root' %}">Home</a>
       <span class="separator" aria-hidden="true">&rsaquo;</span>
       <a href="{{ section_url }}">{{ section_name }}</a>
@@ -26,31 +33,31 @@
       <!-- Left Hero Column: Clean Typography & Balanced Spacing -->
       <div class="col-lg-6">
         <!-- Subtitle Eyebrow Badge -->
-        <div class="fx-detail-badge fx-reveal">
+        <div class="fx-detail-badge">
           {% icon 'sparkles' 13 %}
           <span>{{ item.subtitle }}</span>
         </div>
 
         <!-- Page Title -->
-        <h1 class="fx-detail-title fx-reveal">
+        <h1 class="fx-detail-title">
           {{ item.title }}
         </h1>
 
         <!-- Gold Subtitle / Tagline -->
-        <p class="fx-detail-tagline fx-reveal">
+        <p class="fx-detail-tagline">
           {{ item.tagline }}
         </p>
 
         <!-- Description Paragraph -->
-        <p class="fx-detail-desc fx-reveal">
+        <p class="fx-detail-desc">
           {{ item.description }}
         </p>
       </div>
 
       <!-- Right Hero Column: Large Photograph Matching Vercel Reference -->
       <div class="col-lg-6">
-        <div class="fx-detail-image-card fx-reveal" data-hero-interactive-image>
-          <img src="{% static item.image_path %}" alt="{{ item.title }}" loading="eager">
+        <div class="fx-detail-image-card" data-hero-interactive-image>
+          <img src="{% static item.image_path %}" alt="{{ item.title }}" loading="eager" fetchpriority="high" decoding="async">
           <div class="fx-detail-image-overlay" aria-hidden="true"></div>
           <div class="fx-detail-image-badge">
             <div class="d-flex align-items-center gap-2">
