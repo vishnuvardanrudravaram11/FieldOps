@@ -26,12 +26,12 @@ def is_owned_asset_reporter(membership) -> bool:
 
 
 def requests_for(membership, org, code: str = "incident.view"):
+    from apps.rbac import cache as rbac_cache
+
     qs = ServiceRequest.objects.for_organization(org).select_related(
         "asset", "site", "reported_by__user", "downtime", "organization"
     )
-    from apps.rbac.models import MembershipRole
-
-    role_keys = set(MembershipRole.objects.filter(membership=membership).values_list("role__system_key", flat=True))
+    role_keys = set(rbac_cache.get_membership_rbac_bundle(membership)["role_keys"])
     if "client_requester" in role_keys and not rbac.has_permission_anywhere(membership, "incident.create"):
         return qs.filter(reported_by=membership)
     # Technician templates historically also carried ``incident.view``. Keep the visible request set limited to

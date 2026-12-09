@@ -47,6 +47,7 @@ def queue_invitation_email(user, org, membership, *, new_account: bool):
 @transaction.atomic
 def activate_pending_memberships(user, *, request=None) -> int:
     """Called when an invited user sets their password: INVITED -> ACTIVE across organizations."""
+    from apps.rbac import cache as rbac_cache
     from apps.tenancy.models import Membership
 
     pending = Membership.objects.unscoped().filter(user=user, status=Membership.Status.INVITED)
@@ -55,6 +56,7 @@ def activate_pending_memberships(user, *, request=None) -> int:
         m.status = Membership.Status.ACTIVE
         m.activated_at = timezone.now()
         m.save(update_fields=["status", "activated_at", "updated_at"])
+        rbac_cache.invalidate_membership(m)
         audit.record("user.activated", actor=user, organization=m.organization, target=m,
                      target_repr=user.email, after={"status": m.status}, request=request)
         count += 1

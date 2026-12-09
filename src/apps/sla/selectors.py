@@ -6,13 +6,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.db.models.functions import TruncDate
 
 from apps.rbac import services as rbac
 from apps.sites.selectors import scoped_get
 
-from .models import RESOLUTION, RESPONSE, SLABreach, SLAEvent, SLAProfile, SLATracking
+from .models import RESOLUTION, RESPONSE, EscalationRule, SLABreach, SLAEvent, SLAProfile, SLATracking
 
 
 def _uuid_or_none(value):
@@ -34,7 +34,14 @@ def _uuid_filter(qs, params, param, field):
 
 
 def profiles_for(org):
-    return SLAProfile.objects.for_organization(org).select_related("site")
+    return (
+        SLAProfile.objects.for_organization(org)
+        .select_related("site", "client__user", "asset", "asset_category", "calendar")
+        .prefetch_related(
+            "targets",
+            Prefetch("rules", queryset=EscalationRule.objects.select_related("notify_role")),
+        )
+    )
 
 
 def get_profile(org, pk) -> SLAProfile:

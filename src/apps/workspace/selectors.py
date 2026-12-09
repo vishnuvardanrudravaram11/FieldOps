@@ -192,7 +192,7 @@ def get_job_detail(membership: Membership, pk: str, *, include_ui_context: bool 
     from .services import assert_can_execute_job, get_drawer_summary
 
     wo = WorkOrder.objects.for_organization(membership.organization).select_related(
-        "site", "asset", "asset__category", "asset__zone", "assigned_to__user"
+        "site", "asset", "asset__category", "asset__zone", "asset__zone__parent", "asset__zone__parent__parent", "assigned_to__user"
     ).filter(pk=pk).first()
 
     if wo is None:
@@ -282,7 +282,7 @@ def get_job_completion_context(membership: Membership, pk: str) -> dict:
 
     wo = (
         WorkOrder.objects.for_organization(membership.organization)
-        .select_related("site", "asset", "asset__category", "asset__zone", "assigned_to__user")
+        .select_related("site", "asset", "asset__category", "asset__zone", "asset__zone__parent", "asset__zone__parent__parent", "assigned_to__user")
         .filter(pk=pk)
         .first()
     )

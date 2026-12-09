@@ -309,6 +309,7 @@ def test_agreements_and_expiring_list_constant_queries(org_a, site_a1, owner_a, 
         _seed(i)
 
     api = as_user(owner_a, org_a)
+    assert api.get("/api/v1/agreements/").status_code == 200
     with CaptureQueriesContext(connection) as q_list_2:
         r_list_2 = api.get("/api/v1/agreements/")
     with CaptureQueriesContext(connection) as q_exp_2:
@@ -375,6 +376,7 @@ def test_sla_trackings_and_maintenance_schedules_constant_queries(sla_, as_user)
         _seed(i)
 
     api = as_user(owner, org)
+    assert api.get("/api/v1/sla-trackings/").status_code == 200
     with CaptureQueriesContext(connection) as q_sla_2:
         r_sla_2 = api.get("/api/v1/sla-trackings/")
     with CaptureQueriesContext(connection) as q_pm_2:

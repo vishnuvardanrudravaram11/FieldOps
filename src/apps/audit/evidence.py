@@ -69,7 +69,6 @@ def _safe_name(name: str) -> str:
 
 
 def build(membership, org, work_order_pk, *, actor, request=None) -> Package:
-    from apps.checklists import services as cl_services
     from apps.checklists.models import Finding, Inspection, InspectionResponse
     from apps.contracts.models import CoverageCheck
     from apps.incidents.models import ServiceRequestHistory
@@ -89,8 +88,6 @@ def build(membership, org, work_order_pk, *, actor, request=None) -> Package:
         or rbac.is_owner(membership)
     ):
         raise PermissionDenied("You may not export evidence for this site.")
-    wo = type(wo).objects.select_related("asset", "site", "assigned_to__user", "source_request", "closed_by").get(
-        pk=wo.pk)
 
     entries: dict[str, bytes] = {}
     sr = wo.source_request
@@ -142,12 +139,34 @@ def build(membership, org, work_order_pk, *, actor, request=None) -> Package:
               h.source, h.reason] for h in ServiceRequestHistory.objects.for_organization(org).filter(
                 request=sr).select_related("changed_by").order_by("created_at", "id")])
 
-    checklists = []
-    for insp in Inspection.objects.for_organization(org).filter(work_order=wo).select_related(
-            "template", "completed_by__user").order_by("started_at"):
-        responses = InspectionResponse.objects.for_organization(org).filter(inspection=insp).select_related(
-            "item", "answered_by__user").order_by("item__position")
-        checklists.append({
+    from apps.files.models import Attachment
+
+    inspections = list(
+        Inspection.objects.for_organization(org)
+        .filter(work_order=wo)
+        .select_related("template", "completed_by__user")
+        .order_by("started_at")
+    )
+    insp_ids = [insp.pk for insp in inspections]
+    responses_by_insp: dict = {}
+    findings_by_insp: dict = {}
+    all_resp_ids: list[str] = []
+    all_find_ids: list[str] = []
+    if insp_ids:
+        for r in (
+            InspectionResponse.objects.for_organization(org)
+            .filter(inspection_id__in=insp_ids)
+            .select_related("item", "answered_by__user")
+            .order_by("item__position")
+        ):
+            responses_by_insp.setdefault(r.inspection_id, []).append(r)
+            all_resp_ids.append(str(r.pk))
+        for f in Finding.objects.for_organization(org).filter(inspection_id__in=insp_ids):
+            findings_by_insp.setdefault(f.inspection_id, []).append(f)
+            all_find_ids.append(str(f.pk))
+
+    checklists = [
+        {
             "template": f"{insp.template.name} v{insp.template.version}", "status": insp.status,
             "started_at": _iso(insp.started_at), "completed_at": _iso(insp.completed_at),
             "completed_by": insp.completed_by.user.email if insp.completed_by_id else None, "summary": insp.summary,
@@ -155,10 +174,13 @@ def build(membership, org, work_order_pk, *, actor, request=None) -> Package:
                            "number": None if r.value_number is None else str(r.value_number),
                            "pass": r.value_bool, "exception": r.is_exception,
                            "answered_by": r.answered_by.user.email, "answered_at": _iso(r.answered_at)}
-                          for r in responses],
+                          for r in responses_by_insp.get(insp.pk, ())],
             "findings": [{"severity": f.severity, "status": f.status, "description": f.description,
                           "resolution_notes": f.resolution_notes, "resolved_at": _iso(f.resolved_at)}
-                         for f in Finding.objects.for_organization(org).filter(inspection=insp)]})
+                         for f in findings_by_insp.get(insp.pk, ())]
+        }
+        for insp in inspections
+    ]
     entries["checklists.json"] = _json_bytes(checklists)
 
     entries["labor.csv"] = _csv(
@@ -185,17 +207,28 @@ def build(membership, org, work_order_pk, *, actor, request=None) -> Package:
          for c in CoverageCheck.objects.for_organization(org).filter(work_order=wo).select_related(
             "agreement").order_by("created_at")])
 
-    trackings = SLATracking.objects.for_organization(org).filter(work_order=wo) | SLATracking.objects.for_organization(
+    trackings_qs = SLATracking.objects.for_organization(org).filter(work_order=wo) | SLATracking.objects.for_organization(
         org).filter(request=sr) if sr else SLATracking.objects.for_organization(org).filter(work_order=wo)
-    sla_rows = []
-    for t in trackings.select_related("profile"):
-        sla_rows.append({
+    tracking_list = list(trackings_qs.select_related("profile"))
+    events_by_tracking: dict = {}
+    if tracking_list:
+        for e in (
+            SLAEvent.objects.for_organization(org)
+            .filter(tracking_id__in=[t.pk for t in tracking_list])
+            .order_by("at", "id")
+        ):
+            events_by_tracking.setdefault(e.tracking_id, []).append(e)
+    sla_rows = [
+        {
             "profile": t.profile.name if t.profile else "Standard", "priority": t.priority, "started_at": _iso(t.started_at),
             "response_due_at": _iso(t.response_due_at), "response_met_at": _iso(t.response_met_at),
             "response_state": t.response_state, "resolution_due_at": _iso(t.resolution_due_at),
             "resolution_met_at": _iso(t.resolution_met_at), "resolution_state": t.resolution_state,
             "events": [{"at": _iso(e.at), "type": e.event_type, "kind": e.target_kind, "detail": e.detail}
-                       for e in SLAEvent.objects.for_organization(org).filter(tracking=t).order_by("at", "id")]})
+                       for e in events_by_tracking.get(t.pk, ())]
+        }
+        for t in tracking_list
+    ]
     entries["sla.json"] = _json_bytes(sla_rows)
 
     # audit trail: the rows of this order / its request / its part lines, restricted to what the caller may view
@@ -206,8 +239,15 @@ def build(membership, org, work_order_pk, *, actor, request=None) -> Package:
     # evidence files: the order's own, plus those attached to checklist answers and findings
     wo_files = list(wo_services.evidence_for(wo).select_related("uploaded_by"))
     insp_files = []
-    for insp in Inspection.objects.for_organization(org).filter(work_order=wo):
-        insp_files.extend(cl_services.evidence_for_inspection(insp))
+    obj_ids = all_resp_ids + all_find_ids
+    if obj_ids:
+        cts = ContentType.objects.get_for_models(InspectionResponse, Finding).values()
+        insp_files = list(
+            Attachment.objects.for_organization(org)
+            .select_related("content_type", "uploaded_by")
+            .filter(content_type__in=cts, object_id__in=obj_ids)
+            .order_by("created_at")
+        )
     files, skipped, total, manifest = [], [], 0, []
     ct_wo = ContentType.objects.get_for_model(wo)
     for att in wo_files + insp_files:

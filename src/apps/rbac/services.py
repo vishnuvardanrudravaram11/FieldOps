@@ -12,11 +12,13 @@ import uuid
 from fnmatch import fnmatchcase
 
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
+from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.core.exceptions import Conflict, PermissionDenied, ValidationFailed
 
+from . import cache as rbac_cache
 from . import catalog
 from .models import MembershipRole, Permission, Role, RolePermission
 from .role_templates import BY_KEY, TEMPLATES
@@ -24,19 +26,33 @@ from .role_templates import BY_KEY, TEMPLATES
 # --- catalog / system roles ------------------------------------------------------------------
 
 
+def _sync_and_map_permissions() -> tuple[int, dict[str, Permission]]:
+    """Sync in-code catalog to ``Permission`` in batch and return ``(created_count, {code: Permission})``."""
+    existing_by_code = {p.code: p for p in Permission.objects.all()}
+    to_create: list[Permission] = []
+    to_update: list[Permission] = []
+    now = timezone.now()
+    for d in catalog.all_defs():
+        perm = existing_by_code.get(d.code)
+        if perm is None:
+            perm = Permission(code=d.code, module=d.module, description=d.description)
+            to_create.append(perm)
+            existing_by_code[d.code] = perm
+        elif (perm.module, perm.description) != (d.module, d.description):
+            perm.module = d.module
+            perm.description = d.description
+            perm.updated_at = now
+            to_update.append(perm)
+    if to_create:
+        Permission.objects.bulk_create(to_create, ignore_conflicts=True)
+    if to_update:
+        Permission.objects.bulk_update(to_update, ["module", "description", "updated_at"])
+    return len(to_create), existing_by_code
+
+
 def sync_permissions() -> int:
     """Mirrors the in-code catalog into the Permission table. Returns number of rows created."""
-    created = 0
-    for d in catalog.all_defs():
-        perm, is_created = Permission.objects.get_or_create(
-            code=d.code,
-            defaults={"module": d.module, "description": d.description},
-        )
-        if is_created:
-            created += 1
-        elif (perm.module, perm.description) != (d.module, d.description):
-            perm.module, perm.description = d.module, d.description
-            perm.save(update_fields=["module", "description", "updated_at"])
+    created, _ = _sync_and_map_permissions()
     return created
 
 
@@ -50,22 +66,34 @@ def _template_codes(template) -> set[str]:
 
 @transaction.atomic
 def seed_system_roles(org, prune_extra: bool = False) -> dict[str, Role]:
-    """Creates any missing system roles for ``org`` and adds missing template permissions.
+    """Creates any missing system roles for ``org`` and adds missing template permissions in batch.
     When ``prune_extra=True``, also removes unapproved extra permissions from system roles."""
-    sync_permissions()
-    perm_by_code = {p.code: p for p in Permission.objects.all()}
-    roles: dict[str, Role] = {}
-    for tpl in TEMPLATES:
-        role = Role.objects.unscoped().filter(organization=org, system_key=tpl.key).first()
+    from apps.core.tenant import get_current_org
 
-        # Handle pre-existing duplicate or custom roles that share the template's target name
-        # to prevent UniqueConstraint violations (lower(name), organization_id)
-        existing_with_name_qs = (
-            Role.objects.unscoped()
-            .filter(organization=org, name__iexact=tpl.name)
-            .exclude(pk=role.pk if role else None)
-        )
-        for existing_with_name in list(existing_with_name_qs):
+    ctx = get_current_org()
+    if ctx is not None and org.pk != ctx.pk:
+        raise ValueError("Cross-tenant write blocked: object organization differs from active tenant.")
+
+    _, perm_by_code = _sync_and_map_permissions()
+    org_roles = list(Role.objects.unscoped().filter(organization=org))
+    role_by_syskey = {r.system_key: r for r in org_roles if r.system_key}
+    rp_codes_by_role: dict[uuid.UUID, set[str]] = {}
+    for role_id, code in RolePermission.objects.filter(role__organization=org).values_list("role_id", "permission__code"):
+        rp_codes_by_role.setdefault(role_id, set()).add(code)
+
+    roles: dict[str, Role] = {}
+    roles_to_create: list[Role] = []
+    roles_to_update: list[Role] = []
+    now = timezone.now()
+
+    for tpl in TEMPLATES:
+        role = role_by_syskey.get(tpl.key)
+        target_name_ci = tpl.name.casefold()
+        conflicting = [
+            r for r in org_roles
+            if r.name.casefold() == target_name_ci and (role is None or r.pk != role.pk)
+        ]
+        for existing_with_name in conflicting:
             if role is None:
                 role = existing_with_name
                 role.system_key = tpl.key
@@ -73,12 +101,17 @@ def seed_system_roles(org, prune_extra: bool = False) -> dict[str, Role]:
                 role.name = tpl.name
                 role.description = tpl.description
                 role.save(update_fields=["system_key", "is_owner", "name", "description"])
+                role_by_syskey[tpl.key] = role
             else:
-                # Merge assignments from existing_with_name into the canonical role
-                for mr in MembershipRole.objects.filter(role=existing_with_name):
-                    if not MembershipRole.objects.filter(membership=mr.membership, role=role, site=mr.site).exists():
+                existing_mrs = {
+                    (mr.membership_id, mr.site_id)
+                    for mr in MembershipRole.objects.filter(role=role)
+                }
+                for mr in list(MembershipRole.objects.filter(role=existing_with_name)):
+                    if (mr.membership_id, mr.site_id) not in existing_mrs:
                         mr.role = role
                         mr.save(update_fields=["role"])
+                        existing_mrs.add((mr.membership_id, mr.site_id))
                     else:
                         mr.delete()
 
@@ -88,50 +121,66 @@ def seed_system_roles(org, prune_extra: bool = False) -> dict[str, Role]:
                 except Exception:
                     pass
 
-                for rp in RolePermission.objects.filter(role=existing_with_name):
-                    if not RolePermission.objects.filter(role=role, permission=rp.permission).exists():
+                target_have = rp_codes_by_role.setdefault(role.pk, set())
+                for rp in list(RolePermission.objects.filter(role=existing_with_name).select_related("permission")):
+                    if rp.permission.code not in target_have:
                         rp.role = role
                         rp.save(update_fields=["role"])
+                        target_have.add(rp.permission.code)
                     else:
                         rp.delete()
+                rp_codes_by_role.pop(existing_with_name.pk, None)
 
                 try:
                     existing_with_name.delete()
                 except Exception:
                     existing_with_name.name = f"{tpl.name} (Archived)"
                     existing_with_name.save(update_fields=["name"])
+                org_roles = [r for r in org_roles if r.pk != existing_with_name.pk]
 
         if role is None:
-            role = Role(organization=org, name=tpl.name, description=tpl.description,
-                        system_key=tpl.key, is_owner=tpl.is_owner)
-            role.save()
-        else:
-            if role.name != tpl.name or role.description != tpl.description:
-                role.name = tpl.name
-                role.description = tpl.description
-                role.save(update_fields=["name", "description"])
-        have = set(role.role_permissions.values_list("permission__code", flat=True))
+            role = Role(
+                organization=org,
+                name=tpl.name,
+                description=tpl.description,
+                system_key=tpl.key,
+                is_owner=tpl.is_owner,
+            )
+            roles_to_create.append(role)
+            org_roles.append(role)
+            role_by_syskey[tpl.key] = role
+            rp_codes_by_role[role.pk] = set()
+        elif role.name != tpl.name or role.description != tpl.description:
+            role.name = tpl.name
+            role.description = tpl.description
+            role.updated_at = now
+            roles_to_update.append(role)
+
+        roles[tpl.key] = role
+
+    if roles_to_create:
+        Role.objects.bulk_create(roles_to_create)
+    if roles_to_update:
+        Role.objects.bulk_update(roles_to_update, ["name", "description", "updated_at"])
+
+    rp_to_create: list[RolePermission] = []
+    for role in roles.values():
+        tpl = BY_KEY.get(role.system_key)
+        if not tpl:
+            continue
         expected = _template_codes(tpl)
+        have = rp_codes_by_role.get(role.pk, set())
         for code in sorted(expected - have):
-            RolePermission.objects.create(role=role, permission=perm_by_code[code])
+            rp_to_create.append(RolePermission(role=role, permission=perm_by_code[code]))
         if prune_extra and not tpl.is_owner:
             extra = have - expected
             if extra:
                 RolePermission.objects.filter(role=role, permission__code__in=extra).delete()
-        roles[tpl.key] = role
 
-    for role in Role.objects.unscoped().filter(organization=org, system_key__gt=""):
-        tpl = BY_KEY.get(role.system_key)
-        if tpl and not tpl.is_owner:
-            expected = _template_codes(tpl)
-            have = set(role.role_permissions.values_list("permission__code", flat=True))
-            for code in sorted(expected - have):
-                RolePermission.objects.create(role=role, permission=perm_by_code[code])
-            if prune_extra:
-                extra = have - expected
-                if extra:
-                    RolePermission.objects.filter(role=role, permission__code__in=extra).delete()
+    if rp_to_create:
+        RolePermission.objects.bulk_create(rp_to_create, ignore_conflicts=True)
 
+    rbac_cache.invalidate_org_rbac(org.pk)
     return roles
 
 
@@ -149,30 +198,32 @@ def sync_all_organizations(prune_extra: bool = False) -> int:
 
 
 def clear_cache(membership):
-    membership._perm_cache = None
-    membership._site_perm_cache = None
+    rbac_cache.invalidate_membership(membership)
 
 
 def membership_permissions(membership) -> frozenset[str]:
-    """Organization-WIDE permission codes of an ACTIVE or INVITED membership (cached on the instance per request).
+    """Organization-WIDE permission codes of an ACTIVE or INVITED membership (cached per request and Redis).
     Roles assigned for a single site contribute nothing here; see ``site_permissions``."""
     cached = getattr(membership, "_perm_cache", None)
     if cached is not None:
         return cached
-    if not (membership.is_active or getattr(membership, "status", None) == "INVITED"):
-        perms: frozenset[str] = frozenset()
+    if membership is None or not (membership.is_active or getattr(membership, "status", None) == "INVITED"):
+        return frozenset()
+    if isinstance(getattr(membership, "pk", None), uuid.UUID | int) and isinstance(
+        getattr(membership, "organization_id", None), uuid.UUID | int
+    ):
+        return rbac_cache.get_membership_rbac_bundle(membership)["org_codes"]
+    roles = Role.objects.unscoped().filter(
+        organization_id=membership.organization_id, membership_roles__membership=membership,
+        membership_roles__site__isnull=True,
+    )
+    if roles.filter(is_owner=True).exists():
+        perms = frozenset(catalog.all_codes())
     else:
-        roles = Role.objects.unscoped().filter(
-            organization_id=membership.organization_id, membership_roles__membership=membership,
-            membership_roles__site__isnull=True,
+        org_perms = set(
+            RolePermission.objects.filter(role__in=roles).values_list("permission__code", flat=True)
         )
-        if roles.filter(is_owner=True).exists():
-            perms = frozenset(catalog.all_codes())
-        else:
-            org_perms = set(
-                RolePermission.objects.filter(role__in=roles).values_list("permission__code", flat=True)
-            )
-            perms = catalog.expand(org_perms)
+        perms = catalog.expand(org_perms)
     membership._perm_cache = perms
     return perms
 
@@ -183,18 +234,22 @@ def site_permissions(membership) -> dict:
     cached = getattr(membership, "_site_perm_cache", None)
     if cached is not None:
         return cached
-    result: dict = {}
-    if membership.is_active or getattr(membership, "status", None) == "INVITED":
-        scopable = catalog.site_scoped_codes()
-        rows = MembershipRole.objects.filter(
-            membership=membership, site__isnull=False, role__is_owner=False,
-            site__organization_id=membership.organization_id,
-        ).values_list("site_id", "role__role_permissions__permission__code")
-        acc: dict = {}
-        for site_id, code in rows:
-            if code and code in scopable:
-                acc.setdefault(site_id, set()).add(code)
-        result = {k: catalog.expand(v) for k, v in acc.items()}
+    if membership is None or not (membership.is_active or getattr(membership, "status", None) == "INVITED"):
+        return {}
+    if isinstance(getattr(membership, "pk", None), uuid.UUID | int) and isinstance(
+        getattr(membership, "organization_id", None), uuid.UUID | int
+    ):
+        return rbac_cache.get_membership_rbac_bundle(membership)["site_perms"]
+    scopable = catalog.site_scoped_codes()
+    rows = MembershipRole.objects.filter(
+        membership=membership, site__isnull=False, role__is_owner=False,
+        site__organization_id=membership.organization_id,
+    ).values_list("site_id", "role__role_permissions__permission__code")
+    acc: dict = {}
+    for site_id, code in rows:
+        if code and code in scopable:
+            acc.setdefault(site_id, set()).add(code)
+    result = {k: catalog.expand(v) for k, v in acc.items()}
     membership._site_perm_cache = result
     return result
 
@@ -242,12 +297,7 @@ def has_permission_anywhere(membership, code: str | tuple | list | set) -> bool:
         and isinstance(getattr(membership, "pk", None), uuid.UUID | int)
         and isinstance(getattr(membership, "organization_id", None), uuid.UUID | int)
     ):
-        return MembershipRole.objects.filter(
-            membership=membership,
-            site__isnull=False,
-            site__organization_id=membership.organization_id,
-            role__role_permissions__permission__code=code,
-        ).exists()
+        return code in rbac_cache.get_membership_rbac_bundle(membership)["all_site_codes"]
     return False
 
 
@@ -275,6 +325,40 @@ def site_scope(membership, code: str) -> SiteScope:
         sid for sid, perms in site_permissions(membership).items() if code in perms))
 
 
+def user_ids_with_permission(org, code: str, site=None) -> set:
+    """Return ACTIVE user PKs in ``org`` holding ``code`` org-wide (or scoped to ``site``)."""
+    if not catalog.is_registered(code):
+        raise ValueError(f"Unknown permission code '{code}' (not in catalog).")
+    from apps.tenancy.models import Membership
+
+    org_id = getattr(org, "pk", org)
+    implying = catalog.implying_codes(code)
+    perm_q = Q(membership_roles__site__isnull=True) & (
+        Q(membership_roles__role__is_owner=True)
+        | Q(membership_roles__role__role_permissions__permission__code__in=implying)
+    )
+    if site is not None:
+        site_pk = _site_id(site)
+        scopable_implying = implying & catalog.site_scoped_codes()
+        if scopable_implying:
+            perm_q |= Q(
+                membership_roles__site_id=site_pk,
+                membership_roles__role__is_owner=False,
+                membership_roles__role__role_permissions__permission__code__in=scopable_implying,
+            )
+    return set(
+        Membership.objects.unscoped()
+        .filter(
+            organization_id=org_id,
+            status=Membership.Status.ACTIVE,
+            membership_roles__role__organization_id=org_id,
+        )
+        .filter(perm_q)
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+
+
 def has_role_assignment_permission(membership, site=None) -> bool:
     """Checks whether the membership has role-assignment authority (user.update),
     either org-wide, or for a specific site."""
@@ -284,6 +368,15 @@ def has_role_assignment_permission(membership, site=None) -> bool:
         return True
     if has_permission(membership, "user.update"):
         return True
+    if isinstance(getattr(membership, "pk", None), uuid.UUID | int) and isinstance(
+        getattr(membership, "organization_id", None), uuid.UUID | int
+    ):
+        bundle = rbac_cache.get_membership_rbac_bundle(membership)
+        if "user.update" in bundle["raw_org_codes"] or "user.update" in bundle["org_codes"]:
+            return True
+        if site is not None:
+            return "user.update" in bundle["site_raw_codes"].get(_site_id(site), frozenset())
+        return "user.update" in bundle["all_site_codes"]
     qs = MembershipRole.objects.filter(
         membership=membership,
         role__role_permissions__permission__code="user.update",
@@ -306,16 +399,22 @@ def authorized_sites_for_actor(actor_membership) -> SiteScope:
         return SiteScope(False)
 
     has_org_user_update = has_permission(actor_membership, "user.update")
-    site_user_update_qs = MembershipRole.objects.filter(
-        membership=actor_membership,
-        site__isnull=False,
-        site__organization_id=actor_membership.organization_id,
-        role__role_permissions__permission__code="user.update",
-    )
-
     if not has_org_user_update:
         # Only has site-scoped user.update
-        site_ids = set(site_user_update_qs.values_list("site_id", flat=True))
+        if isinstance(getattr(actor_membership, "pk", None), uuid.UUID | int) and isinstance(
+            getattr(actor_membership, "organization_id", None), uuid.UUID | int
+        ):
+            bundle = rbac_cache.get_membership_rbac_bundle(actor_membership)
+            site_ids = {sid for sid, codes in bundle["site_raw_codes"].items() if "user.update" in codes}
+        else:
+            site_ids = set(
+                MembershipRole.objects.filter(
+                    membership=actor_membership,
+                    site__isnull=False,
+                    site__organization_id=actor_membership.organization_id,
+                    role__role_permissions__permission__code="user.update",
+                ).values_list("site_id", flat=True)
+            )
         return SiteScope(False, frozenset(site_ids))
 
     # Actor has org-wide user.update.
@@ -336,6 +435,10 @@ def is_owner(membership) -> bool:
         return False
     if getattr(membership, "is_active", True) is False or not getattr(membership, "pk", None):
         return False
+    if isinstance(membership.pk, uuid.UUID | int) and isinstance(
+        getattr(membership, "organization_id", None), uuid.UUID | int
+    ):
+        return rbac_cache.get_membership_rbac_bundle(membership)["is_owner"]
     return bool(MembershipRole.objects.filter(membership=membership, role__is_owner=True, site__isnull=True).exists())
 
 
@@ -348,6 +451,13 @@ def is_stores_manager(membership) -> bool:
         return False
     if is_owner(membership):
         return False
+    if isinstance(getattr(membership, "pk", None), uuid.UUID | int) and isinstance(
+        getattr(membership, "organization_id", None), uuid.UUID | int
+    ):
+        bundle = rbac_cache.get_membership_rbac_bundle(membership)
+        return "stores_manager" in bundle["role_keys"] or bool(
+            bundle["role_names"] & {"Stores Manager", "Stores / Inventory", "Stores", "Stores / Inventory Manager"}
+        )
     return (
         MembershipRole.objects.filter(membership=membership, role__system_key="stores_manager").exists()
         or MembershipRole.objects.filter(
@@ -366,6 +476,13 @@ def is_supervisor(membership) -> bool:
         return False
     if is_owner(membership):
         return False
+    if isinstance(getattr(membership, "pk", None), uuid.UUID | int) and isinstance(
+        getattr(membership, "organization_id", None), uuid.UUID | int
+    ):
+        bundle = rbac_cache.get_membership_rbac_bundle(membership)
+        return "supervisor" in bundle["role_keys"] or bool(
+            bundle["role_names"] & {"Supervisor", "Field Supervisor", "Operations Supervisor"}
+        )
     return (
         MembershipRole.objects.filter(membership=membership, role__system_key="supervisor").exists()
         or MembershipRole.objects.filter(
@@ -452,14 +569,20 @@ def set_membership_assignments(membership, assignments: list, *, actor, request=
                 actor_site_scope = authorized_sites_for_actor(actor_membership)
                 actor_org_perms = set(membership_permissions(actor_membership))
                 actor_site_perms = site_permissions(actor_membership)
+                new_role_ids = {r.pk for r, _ in new_assignments.values()}
+                perms_by_role: dict[uuid.UUID, set[str]] = {}
+                if new_role_ids:
+                    for rid, code in RolePermission.objects.filter(role_id__in=new_role_ids).values_list("role_id", "permission__code"):
+                        perms_by_role.setdefault(rid, set()).add(code)
+                scopable = catalog.site_scoped_codes()
                 for (_role_pk, _sid), (r, site) in new_assignments.items():
+                    r_perms = perms_by_role.get(r.pk, set())
                     if site is None:
                         if not actor_site_scope.all_sites:
                             raise PermissionDenied(
                                 "Organization-wide role assignment requires full site authority.",
                                 code="site_scope_exceeded",
                             )
-                        r_perms = set(r.role_permissions.values_list("permission__code", flat=True))
                         excess = r_perms - actor_org_perms
                         if excess:
                             raise PermissionDenied(
@@ -476,10 +599,7 @@ def set_membership_assignments(membership, assignments: list, *, actor, request=
                         site_key = _site_id(site)
                         site_perms_for_site = set(actor_site_perms.get(site_key, frozenset()))
                         actor_effective = actor_org_perms | site_perms_for_site
-                        r_site_perms = {
-                            c for c in r.role_permissions.values_list("permission__code", flat=True)
-                            if c in catalog.site_scoped_codes()
-                        }
+                        r_site_perms = {c for c in r_perms if c in scopable}
                         excess = r_site_perms - actor_effective
                         if excess:
                             raise PermissionDenied(
@@ -492,12 +612,16 @@ def set_membership_assignments(membership, assignments: list, *, actor, request=
         assert_not_last_owner(membership)
 
     before = sorted(_describe(mr.role, mr.site) for mr in current.values())
-    for key, mr in current.items():
-        if key not in wanted:
-            mr.delete()
-    for key, (r, site) in wanted.items():
-        if key not in current:
-            MembershipRole.objects.create(membership=membership, role=r, site=site)
+    to_delete_ids = [mr.pk for key, mr in current.items() if key not in wanted]
+    if to_delete_ids:
+        MembershipRole.objects.filter(pk__in=to_delete_ids).delete()
+    to_create = [
+        MembershipRole(membership=membership, role=r, site=site)
+        for key, (r, site) in wanted.items()
+        if key not in current
+    ]
+    if to_create:
+        MembershipRole.objects.bulk_create(to_create, ignore_conflicts=True)
     clear_cache(membership)
     after = sorted(_describe(r, s) for r, s in wanted.values())
     if before != after:
@@ -538,6 +662,7 @@ def create_role(org, *, name: str, description: str, permission_codes: list[str]
     _apply_permissions(role, permission_codes)
     audit.record("role.created", actor=actor, organization=org, target=role,
                  after={"name": name, "permissions": sorted(permission_codes)}, request=request)
+    rbac_cache.invalidate_org_rbac(org.pk)
     return role
 
 
@@ -591,7 +716,7 @@ def update_role(role: Role, *, name: str, description: str, permission_codes: li
     audit.record("role.updated", actor=actor, organization=role.organization, target=role, before=before,
                  after={"name": name, "description": role.description, "permissions": sorted(permission_codes)},
                  request=request)
-    # cached permission sets of in-flight requests are per-request only; nothing global to invalidate
+    rbac_cache.invalidate_org_rbac(role.organization_id)
 
 
 def _apply_permissions(role: Role, codes: list[str]):
@@ -599,13 +724,20 @@ def _apply_permissions(role: Role, codes: list[str]):
     unknown = codes - catalog.all_codes()
     if unknown:
         raise ValidationFailed("Unknown permissions.", details={"unknown": sorted(unknown)})
-    perm_by_code = {p.code: p for p in Permission.objects.filter(code__in=codes)}
-    existing = {rp.permission.code: rp for rp in role.role_permissions.select_related("permission")}
-    for code, rp in existing.items():
-        if code not in codes:
-            rp.delete()
-    for code in codes - set(existing):
-        RolePermission.objects.create(role=role, permission=perm_by_code[code])
+    existing_codes = set(
+        RolePermission.objects.filter(role=role).values_list("permission__code", flat=True)
+    )
+    to_remove = existing_codes - codes
+    if to_remove:
+        RolePermission.objects.filter(role=role, permission__code__in=to_remove).delete()
+    to_add = codes - existing_codes
+    if to_add:
+        perm_by_code = {p.code: p for p in Permission.objects.filter(code__in=to_add)}
+        RolePermission.objects.bulk_create(
+            [RolePermission(role=role, permission=perm_by_code[c]) for c in to_add],
+            ignore_conflicts=True,
+        )
+    rbac_cache.invalidate_org_rbac(role.organization_id)
 
 
 @transaction.atomic
@@ -621,6 +753,7 @@ def delete_role(role: Role, *, actor, request=None):
         role.delete()
     except ProtectedError as exc:
         raise Conflict("Role is in use and cannot be deleted.", code="role_in_use") from exc
+    rbac_cache.invalidate_org_rbac(org.pk)
     audit.record("role.deleted", actor=actor, organization=org, target_repr=f"Role {snap['name']} ({pk})",
                  before=snap, request=request)
 
@@ -629,3 +762,7 @@ def system_role_by_key(org, key: str) -> Role:
     if key not in BY_KEY:
         raise KeyError(key)
     return Role.objects.unscoped().get(organization=org, system_key=key)
+
+
+def role_organization_id(role_id):
+    return Role.objects.unscoped().filter(pk=role_id).values_list("organization_id", flat=True).first()

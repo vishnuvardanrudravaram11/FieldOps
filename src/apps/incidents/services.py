@@ -136,22 +136,38 @@ def find_duplicate_incidents(org, *, asset_id, kind: str = "INCIDENT", failure_c
         qs = qs.exclude(pk=exclude_pk)
 
     requests = list(qs.order_by("-created_at"))
-    downtime_by_request = {
-        item.request_id: item
-        for item in Downtime.objects.for_organization(org).filter(request_id__in=[sr.pk for sr in requests])
-    }
-    matches = []
+    if not requests:
+        return []
+    matched_srs = []
     for sr in requests:
         text_match = False
         if description.strip() and sr.description.strip():
             text_match = _report_text_matches(description, sr.description)
         elif title.strip() and sr.title.strip():
             text_match = _report_text_matches(title, sr.title)
-        if not text_match:
-            continue
+        if text_match:
+            matched_srs.append(sr)
+    if not matched_srs:
+        return []
 
-        wo = sr.linked_work_order
+    matched_ids = [sr.pk for sr in matched_srs]
+    downtime_by_request = {
+        item.request_id: item
+        for item in Downtime.objects.for_organization(org).filter(request_id__in=matched_ids)
+    }
+    from . import selectors as incident_selectors
+    wos_by_request = incident_selectors.attach_linked_work_orders(org, matched_srs)
+
+    matches = []
+    for sr in matched_srs:
+        req_wos = wos_by_request.get(sr.pk) or []
+        wo = next((w for w in req_wos if w.get("status") not in ("CANCELLED", "CLOSED")), None) or (req_wos[0] if req_wos else None)
         downtime = downtime_by_request.get(sr.pk)
+        wo_num = wo.get("order_number") or wo.get("number") if wo else None
+        wo_status = None
+        if wo:
+            from apps.workorders.models import WorkOrder
+            wo_status = dict(WorkOrder.Status.choices).get(wo.get("status"), wo.get("status"))
         matches.append({
             "id": str(sr.pk),
             "number": sr.number,
@@ -171,8 +187,8 @@ def find_duplicate_incidents(org, *, asset_id, kind: str = "INCIDENT", failure_c
             "impact_notes": sr.impact_notes,
             "failure_category": sr.failure_category or (sr.asset.category.name if sr.asset.category else ""),
             "assigned_team": sr.assigned_team_display,
-            "linked_work_order": wo.order_number if wo else None,
-            "linked_work_order_status": wo.get_status_display() if wo else None,
+            "linked_work_order": wo_num,
+            "linked_work_order_status": wo_status,
             "created_at": sr.created_at.isoformat(),
             "created_at_display": sr.created_at.strftime("%Y-%m-%d %H:%M"),
             "occurred_at_display": sr.occurred_at.strftime("%Y-%m-%d %H:%M") if sr.occurred_at else None,
@@ -264,7 +280,7 @@ def create_request(org, *, asset, reporter, title: str, description: str = "", k
     prefix = "INC" if kind == "INCIDENT" else "SR"
 
     with transaction.atomic():
-        locked_asset = Asset.objects.select_for_update().get(pk=asset.pk)
+        locked_asset = Asset.objects.select_for_update(of=("self",)).select_related("site").get(pk=asset.pk)
         sr = ServiceRequest(
             organization=org, number=next_number(org, f"request.{kind.lower()}", prefix), kind=kind,
             title=_clean_title(title), description=(description or "").strip(), severity=severity,
@@ -279,7 +295,7 @@ def create_request(org, *, asset, reporter, title: str, description: str = "", k
         _history(sr, from_status="", to_status=NEW, action="report", reason="", actor=actor, source="manual")
 
         audit.record("incident.created", actor=actor, organization=org, target=sr,
-                     after={**audit.snapshot(sr, SNAPSHOT), "asset": asset.asset_tag, "site": asset.site.code,
+                     after={**audit.snapshot(sr, SNAPSHOT), "asset": locked_asset.asset_tag, "site": locked_asset.site.code,
                             "number": sr.number}, request=request)
 
         if duplicates and override_duplicate:

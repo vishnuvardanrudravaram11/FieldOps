@@ -47,3 +47,12 @@ def expand(codes) -> frozenset:
         if d:
             out.update(d.implies)
     return frozenset(out)
+
+
+def implying_codes(code: str) -> frozenset[str]:
+    """Return ``code`` plus every catalog permission that directly implies ``code``."""
+    out = {code}
+    for c, d in _REGISTRY.items():
+        if code in d.implies:
+            out.add(c)
+    return frozenset(out)

@@ -139,18 +139,21 @@ class CreateWorkOrderSerializer(StrictInputSerializer):
         membership = getattr(request, "membership", None)
         if not organization or not membership:
             return
-        sites = Site.objects.for_organization(organization).filter(status=Site.Status.ACTIVE)
-        allowed_sites = [site.pk for site in sites if rbac.has_permission(membership, "work_order.create", site)]
-        sites = sites.filter(pk__in=allowed_sites)
+        scope = rbac.site_scope(membership, "work_order.create")
+        sites = scope.filter(
+            Site.objects.for_organization(organization).filter(status=Site.Status.ACTIVE),
+            "pk",
+        )
         self.fields["site"].queryset = sites
+        site_subquery = sites.values("pk")
         allowed_asset_statuses = [Asset.Status.ACTIVE, Asset.Status.UNDER_MAINTENANCE, Asset.Status.OUT_OF_SERVICE]
         self.fields["asset"].queryset = Asset.objects.for_organization(organization).filter(
-            site_id__in=allowed_sites).select_related("site")
+            site_id__in=site_subquery).select_related("site")
         self.fields["component"].queryset = Asset.objects.for_organization(organization).filter(
-            status__in=allowed_asset_statuses, parent_link__parent__site_id__in=allowed_sites,
+            status__in=allowed_asset_statuses, parent_link__parent__site_id__in=site_subquery,
             parent_link__relationship_type=AssetComponent.Relationship.COMPONENT)
         self.fields["source_request"].queryset = ServiceRequest.objects.for_organization(organization).filter(
-            status=APPROVED, site_id__in=allowed_sites)
+            status=APPROVED, site_id__in=site_subquery)
 
     def validate(self, attrs):
         start, end, due = attrs.get("planned_start"), attrs.get("planned_end"), attrs.get("due_at")

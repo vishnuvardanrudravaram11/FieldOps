@@ -464,10 +464,7 @@ def required_checklist_key(wo) -> str:
 
 
 def _planners(org, site):
-    from apps.tenancy.models import Membership
-
-    members = Membership.objects.for_organization(org).filter(status=Membership.Status.ACTIVE).select_related("user")
-    return [m.user for m in members if rbac.has_permission(m, "work_order.assign", site.pk)]
+    return list(rbac.user_ids_with_permission(org, "work_order.assign", site.pk))
 
 
 def _title(sch: MaintenanceSchedule, due: rec.Due) -> str:

@@ -415,7 +415,15 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
             notes=d.get("notes", ""),
             request=request,
         )
-        return Response(ServiceRequestSerializer(self._obj(request, new_sr.pk)).data, status=status.HTTP_201_CREATED)
+        return Response(self._serialize_sr(request, new_sr), status=status.HTTP_201_CREATED)
+
+    def _serialize_sr(self, request, sr_or_pk):
+        sr_obj = self._obj(request, sr_or_pk.pk if hasattr(sr_or_pk, "pk") else sr_or_pk)
+        work_orders_by_request = selectors.attach_linked_work_orders(request.organization, [sr_obj])
+        return ServiceRequestSerializer(
+            sr_obj,
+            context={"work_orders_by_request": work_orders_by_request},
+        ).data
 
     @extend_schema(request=ServiceRequestWriteSerializer, responses={201: ServiceRequestSerializer, 409: OpenApiTypes.OBJECT})
     def create(self, request):
@@ -452,14 +460,14 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
             data["message"] = exc.message
             data["duplicates"] = exc.duplicates
             return Response(data, status=status.HTTP_409_CONFLICT)
-        return Response(ServiceRequestSerializer(self._obj(request, sr.pk)).data, status=status.HTTP_201_CREATED)
+        return Response(self._serialize_sr(request, sr), status=status.HTTP_201_CREATED)
 
     @extend_schema(request=ServiceRequestPatchSerializer, responses=ServiceRequestSerializer)
     def partial_update(self, request, pk=None):
         sr = self._obj(request, pk, "incident.update")
         d = _validated(ServiceRequestPatchSerializer, request, partial=True)
         services.update_request(sr, actor=request.user, request=request, **d)
-        return Response(ServiceRequestSerializer(self._obj(request, pk)).data)
+        return Response(self._serialize_sr(request, pk))
 
     @extend_schema(request=RequestTransitionSerializer, responses=ServiceRequestSerializer)
     @action(detail=True, methods=["post"])
@@ -469,7 +477,7 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
         d = _validated(RequestTransitionSerializer, request)
         require_permission(request.membership, ACTION_PERMISSIONS[d["action"]], sr.site_id)
         services.transition(sr, action=d["action"], reason=d.get("reason", ""), actor=request.user, request=request)
-        return Response(ServiceRequestSerializer(self._obj(request, pk)).data)
+        return Response(self._serialize_sr(request, pk))
 
     @extend_schema(responses=HistorySerializer(many=True))
     @action(detail=True, methods=["get"])
@@ -530,8 +538,15 @@ class ServiceRequestViewSet(TenantAPIMixin, viewsets.ViewSet):
             return Response(ServiceRequestCommentSerializer(qs, many=True).data)
 
         # POST: create comment (requires write permission; read-only Auditor cannot post comments)
-        role_keys = set(m.membership_roles.values_list("role__system_key", flat=True)) if m else set()
-        role_names = set(m.membership_roles.values_list("role__name", flat=True)) if m else set()
+        if m:
+            from apps.rbac import cache as rbac_cache
+
+            bundle = rbac_cache.get_membership_rbac_bundle(m)
+            role_keys = set(bundle["role_keys"])
+            role_names = set(bundle["role_names"])
+        else:
+            role_keys = set()
+            role_names = set()
         is_auditor = bool(
             role_keys & {"auditor", "compliance"}
             or any("auditor" in (r or "").lower() for r in role_names)
