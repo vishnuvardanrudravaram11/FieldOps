@@ -132,7 +132,15 @@ def email_status(request):
 
     backend = getattr(settings, "EMAIL_BACKEND", "")
     is_smtp = "smtp" in backend.lower()
-    relay_ready = (not is_smtp) or bool(getattr(settings, "EMAIL_HOST", ""))
+    is_brevo_api = "brevo" in backend.lower()
+    if is_brevo_api:
+        import os
+
+        relay_ready = bool((getattr(settings, "BREVO_API_KEY", "") or os.environ.get("BREVO_API_KEY", "")).strip())
+    elif is_smtp:
+        relay_ready = bool(getattr(settings, "EMAIL_HOST", ""))
+    else:
+        relay_ready = True
     email_info = {
         "status": "ok" if relay_ready else "degraded",
         "backend": backend,
