@@ -88,7 +88,7 @@ def allowed_actions(wo, membership):
         if permitted("work_order.review"):
             actions.append({"operation": "return_for_rework", "label": "Return for rework", "kind": "link",
                             "next_status": WorkOrder.Status.IN_PROGRESS})
-    if wo.status in (WorkOrder.Status.DISPATCHED, WorkOrder.Status.ON_HOLD) and permitted("work_order.assign"):
+    if wo.status in (WorkOrder.Status.ASSIGNED, WorkOrder.Status.DISPATCHED, WorkOrder.Status.ON_HOLD) and permitted("work_order.assign"):
         actions.append({"operation": "reassign", "label": "Reassign technician", "kind": "link"})
     return actions
 

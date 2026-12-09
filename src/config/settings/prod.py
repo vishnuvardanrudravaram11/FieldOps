@@ -23,7 +23,6 @@ if render_hostname:
         CSRF_TRUSTED_ORIGINS.append(trusted)
 
 for default_origin in (
-    "https://*.onrender.com",
     "https://fieldops.onrender.com",
     "https://fieldops-qry5.onrender.com",
     "https://fieldops-vpd-nb4u.onrender.com",
@@ -33,7 +32,6 @@ for default_origin in (
         CSRF_TRUSTED_ORIGINS.append(default_origin)
 
 for default_host in (
-    ".onrender.com",
     "fieldops.onrender.com",
     "fieldops-qry5.onrender.com",
     "fieldops-vpd-nb4u.onrender.com",

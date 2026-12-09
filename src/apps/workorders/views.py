@@ -75,6 +75,7 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
             return {"complete": "work_order.complete", "start": "work_order.start",
                     "hold": "work_order.hold", "resume": "work_order.start",
                     "plan": "work_order.plan", "assign": "work_order.assign",
+                    "reassign": "work_order.assign",
                     "dispatch": "work_order.dispatch", "submit_for_review": "work_order.complete",
                     "close": "work_order.close", "return_for_rework": "work_order.review",
                     "cancel": "work_order.cancel"}.get(sub, "work_order.update")

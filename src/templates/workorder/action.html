@@ -26,7 +26,7 @@
       class="wo-inline-state is-warning"
       href="{% url 'inventory:wo_parts' wo.pk %}">Pending part requests ({{ pending_part_blockers|length }}) · Review</a>{% endif %}</div>
 
-  {% elif operation == 'Assign' %}{% if not form.fields.assigned_to.queryset.exists %}<div class="wo-action-flags"
+  {% elif operation == 'Assign' or operation == 'Reassign' %}{% if not form.fields.assigned_to.queryset.exists %}<div class="wo-action-flags"
     role="status"><span class="wo-inline-state is-warning">No eligible technicians</span> <span class="text-secondary small ms-2">No active technicians with authorization for {% if wo.site %}site <strong>{{ wo.site.name }}</strong>{% else %}this organization{% endif %} were found.</span></div>{% endif %}{% endif %}
 
   <form method="post" enctype="multipart/form-data" data-workorder-date-validation>{% csrf_token %}
@@ -74,7 +74,7 @@
     {% if 'expected_version' not in form.fields %}<input type="hidden" name="expected_version"
       value="{{ expected_version }}">{% endif %}
 
-    <div class="wo-form-actions d-flex flex-wrap gap-2 mt-4"><button class="btn btn-primary" type="submit" {% if operation == 'Assign' and not form.fields.assigned_to.queryset.exists %}disabled{% endif %} {% if is_close_action %}data-confirm="Approve and close this work order? This cannot be undone." {% endif %}>{% if operation == 'Complete' %}Complete work{% elif operation == 'Labor' %}Save labor entry{% elif operation == 'Materials' %}Record material{% elif operation == 'Reassign' %}Save &amp; Reassign{% else %}Confirm {{ operation|lower }}{% endif %}</button><a class="btn btn-outline-secondary"
+    <div class="wo-form-actions d-flex flex-wrap gap-2 mt-4"><button class="btn btn-primary" type="submit" {% if operation == 'Assign' or operation == 'Reassign' %}{% if not form.fields.assigned_to.queryset.exists %}disabled{% endif %}{% endif %} {% if is_close_action %}data-confirm="Approve and close this work order? This cannot be undone." {% endif %}>{% if operation == 'Complete' %}Complete work{% elif operation == 'Labor' %}Save labor entry{% elif operation == 'Materials' %}Record material{% elif operation == 'Reassign' %}Save &amp; Reassign{% else %}Confirm {{ operation|lower }}{% endif %}</button><a class="btn btn-outline-secondary"
         href="{% url 'workorders:detail' wo.pk %}">Back to work order</a></div>
 
   </form>

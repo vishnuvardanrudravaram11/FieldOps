@@ -134,23 +134,13 @@ def attachment_counts_for_requests(org, service_requests) -> dict[str, int]:
 def get_client_request(membership: Membership | None, request_id: str | uuid.UUID) -> ServiceRequest | None:
     """Returns a single service request scoped to the client portal user.
 
-    Prevents cross-client and cross-tenant access. Returns None if not found or unauthorized.
+    Prevents cross-client, cross-tenant, and staff-request access. Returns None if not found or unauthorized.
     Supports lookup by UUID (pk) or reference number.
     """
     if membership is None:
         return None
-    from apps.incidents.models import ServiceRequest
 
-    # Scoped strictly to caller's organization, excluding other client portal accounts' private requests
-    qs = ServiceRequest.objects.for_organization(membership.organization).select_related(
-        "asset", "site", "reported_by__user"
-    )
-    other_clients = (
-        PortalAccount.objects.filter(organization=membership.organization)
-        .exclude(membership=membership)
-        .values_list("membership_id", flat=True)
-    )
-    qs = qs.exclude(reported_by_id__in=other_clients)
+    qs = client_requests_for(membership)
 
     try:
         val = uuid.UUID(str(request_id))

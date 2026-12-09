@@ -125,28 +125,49 @@ def public_about(request):
 
 
 def client_register(request):
-    """Public self-service client onboarding request. Audits and queues request safely without rogue privilege grant."""
+    """Public self-service client onboarding request. Rate-limited, honeypot-protected, and PII-minimized."""
     if request.user.is_authenticated:
         return redirect("ui:home")
     if request.method == "POST":
+        if request.POST.get("website", "").strip():
+            return render(
+                request,
+                "accounts/client_register.html",
+                {"form": ClientOnboardingForm()},
+                status=400,
+            )
+
+        from django.conf import settings
+        from django.core.cache import caches
+
+        from apps.core.net import client_ip
+
+        ip = client_ip(request)
+        throttle_cache = caches["login_throttle"] if "login_throttle" in settings.CACHES else caches["default"]
+        throttle_key = f"client_register:{ip or 'unknown'}"
+        attempts = throttle_cache.get(throttle_key, 0)
+        if attempts >= 5:
+            form = ClientOnboardingForm(request.POST)
+            form.add_error(None, "Too many registration requests. Please try again later.")
+            return render(request, "accounts/client_register.html", {"form": form}, status=429)
+
         form = ClientOnboardingForm(request.POST)
         if form.is_valid():
+            throttle_cache.set(throttle_key, attempts + 1, timeout=900)
             email = form.cleaned_data["email"].strip().lower()
             company = form.cleaned_data["company_name"].strip()
             name = form.cleaned_data["full_name"].strip()
+            email_domain = email.split("@", 1)[1] if "@" in email else ""
             AuditLog.objects.create(
                 action="portal.client_onboarding_requested",
-                target_repr=f"Client Request: {company} ({email})",
+                target_repr=f"Client Request: {company}",
                 metadata={
-                    "full_name": name,
-                    "email": email,
                     "company_name": company,
-                    "phone": form.cleaned_data.get("phone", ""),
-                    "address": form.cleaned_data.get("facility_address", ""),
-                    "service_scope": form.cleaned_data.get("service_scope", ""),
+                    "email_domain": email_domain,
+                    "has_phone": bool(form.cleaned_data.get("phone", "").strip()),
+                    "has_address": bool(form.cleaned_data.get("facility_address", "").strip()),
                 },
-                actor_email=email,
-                ip_address=request.META.get("REMOTE_ADDR"),
+                ip_address=ip,
             )
             return render(request, "accounts/client_register.html", {
                 "submitted": True,
