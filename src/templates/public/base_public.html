@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="{% static 'css/public.css' %}?v=10.7">
 
 <link rel="stylesheet" href="{% static 'css/public-detail.css' %}?v=8.1">
+<link rel="preload" as="image" href="{% static 'images/fieldops-logo.webp' %}?v=3.0" fetchpriority="high">
 
 {% endblock %}
 
@@ -36,7 +37,7 @@
 
     <a href="{% url 'ui:root' %}" class="fx-pub-brand" aria-label="FieldOps Nexus Home" title="FieldOps Nexus">
 
-      <img src="{% static 'images/fieldops-logo.webp' %}?v=3.0" alt="FieldOps Nexus" class="fx-pub-brand-logo" style="height: 72px; width: auto; max-width: 300px; object-fit: contain;">
+      <img src="{% static 'images/fieldops-logo.webp' %}?v=3.0" alt="FieldOps Nexus" class="fx-pub-brand-logo" fetchpriority="high" decoding="async" style="height: 72px; width: auto; max-width: 300px; object-fit: contain;">
 
     </a>
 

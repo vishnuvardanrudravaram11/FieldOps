@@ -3,6 +3,11 @@
 
 {% block title %}Features &middot; FieldOps Nexus{% endblock %}
 
+{% block extra_css %}
+{{ block.super }}
+<link rel="preload" as="image" href="{% static 'images/workflow-field-operations.webp' %}" fetchpriority="high">
+{% endblock %}
+
 {% block public_content %}
 <!-- =========================================================================
      1. Dark Navy Features Hero Section (Vercel Reference Standard)
@@ -200,7 +205,7 @@
         <div class="col-lg-4 d-flex flex-column">
           <div class="fx-flow-media-wrapper" id="fx-flow-media-wrapper">
             <!-- Main image -->
-            <img src="{% static 'images/workflow-field-operations.webp' %}" alt="Asset Monitored – Image 01" class="fx-flow-main-img" id="fx-flow-main-img">
+            <img src="{% static 'images/workflow-field-operations.webp' %}" alt="Asset Monitored – Image 01" class="fx-flow-main-img" id="fx-flow-main-img" fetchpriority="high" decoding="async">
 
             <!-- Stage tag (top-left) -->
             <div class="fx-flow-media-tag">

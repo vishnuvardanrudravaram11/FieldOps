@@ -2,6 +2,11 @@
 
 {% block title %}FieldOps Nexus &middot; Enterprise Asset Management &amp; Field Service ERP{% endblock %}
 
+{% block extra_css %}
+{{ block.super }}
+<link rel="preload" as="image" href="{% static 'images/fieldops-workflow-visual.webp' %}" fetchpriority="high">
+{% endblock %}
+
 {% block public_content %}
 
 <!-- =========================================================================

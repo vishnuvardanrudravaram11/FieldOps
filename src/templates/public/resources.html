@@ -3,6 +3,11 @@
 
 {% block title %}Resources &middot; FieldOps Nexus{% endblock %}
 
+{% block extra_css %}
+{{ block.super }}
+<link rel="preload" as="image" href="{% static 'images/resources_hero.webp' %}" fetchpriority="high">
+{% endblock %}
+
 
 
 {% block public_content %}
@@ -63,7 +68,7 @@
       <!-- Right Column: Industrial Control-Room Visual & Quick Links -->
       <div class="col-lg-6">
         <div class="fx-resources-hero-media">
-          <img src="{% static 'images/resources_hero.webp' %}" alt="FieldOps Nexus Industrial Control Room and Telemetry Dashboards" class="fx-resources-hero-img">
+          <img src="{% static 'images/resources_hero.webp' %}" alt="FieldOps Nexus Industrial Control Room and Telemetry Dashboards" class="fx-resources-hero-img" fetchpriority="high" decoding="async">
           
           <!-- Floating Category Quick Links Panel -->
           <div class="fx-resources-quick-panel" aria-label="Category Quick Links">

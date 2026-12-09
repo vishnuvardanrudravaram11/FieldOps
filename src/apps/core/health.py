@@ -9,6 +9,16 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
+def _live_payload() -> dict[str, str]:
+    import os
+
+    payload = {"status": "ok"}
+    commit = (os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("GIT_COMMIT") or "").strip()
+    if commit:
+        payload["commit"] = commit[:12]
+    return payload
+
+
 class HealthLiveAPIView(APIView):
     authentication_classes: list = []
     permission_classes = [permissions.AllowAny]
@@ -21,7 +31,7 @@ class HealthLiveAPIView(APIView):
         tags=["Health & System"],
     )
     def get(self, request):
-        return Response({"status": "ok"})
+        return Response(_live_payload())
 
 
 def _allow_simulated_degradation() -> bool:
@@ -92,7 +102,7 @@ class HealthReadyAPIView(APIView):
 @never_cache
 def live(request):
     """Liveness: the process is up and serving."""
-    return JsonResponse({"status": "ok"})
+    return JsonResponse(_live_payload())
 
 
 @require_GET

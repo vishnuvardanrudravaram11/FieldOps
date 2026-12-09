@@ -155,18 +155,17 @@ def protected_media_serve(request, path, document_root=None, show_indexes=False)
         except ValueError as exc:
             raise Http404("Invalid organization identifier in media path.") from exc
 
-        if not request.user.is_superuser and not getattr(request.user, "is_platform_admin", False):
-            _ensure_membership(request, org_hint=str(target_org_uuid))
-            if request.membership is None or request.membership.organization_id != target_org_uuid:
-                raise PermissionDenied("You do not have permission to access media for this organization.")
-            canonical_path = "/".join(parts)
-            att = (
-                Attachment.objects.for_organization(request.organization)
-                .select_related("content_type")
-                .filter(file=canonical_path)
-                .first()
-            )
-            if att is not None:
-                _authorize_attachment(request.membership, att)
+        _ensure_membership(request, org_hint=str(target_org_uuid))
+        if request.membership is None or request.membership.organization_id != target_org_uuid:
+            raise PermissionDenied("You do not have permission to access media for this organization.")
+        canonical_path = "/".join(parts)
+        att = (
+            Attachment.objects.for_organization(request.organization)
+            .select_related("content_type")
+            .filter(file=canonical_path)
+            .first()
+        )
+        if att is not None:
+            _authorize_attachment(request.membership, att)
 
     return django_static_serve(request, path, document_root=document_root, show_indexes=show_indexes)

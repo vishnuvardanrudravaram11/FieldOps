@@ -35,7 +35,9 @@ def _safe(value) -> str:
 
 
 def _json(value) -> str:
-    return "" if value in (None, {}, []) else json.dumps(value, sort_keys=True, default=str, ensure_ascii=False)
+    return "" if (value is None or value == {} or value == []) else json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=str, ensure_ascii=False
+    )
 
 
 def rows_for(qs, org):
@@ -132,7 +134,7 @@ def _zip(rows, meta, note, org) -> bytes:
     csv_bytes = ("﻿" + buf_csv.getvalue()).encode("utf-8")
 
     json_records = [dict(zip(COLUMNS, r, strict=False)) for r in rows]
-    json_bytes = json.dumps(json_records, indent=2, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
+    json_bytes = json.dumps(json_records, sort_keys=True, separators=(",", ":"), default=str, ensure_ascii=False).encode("utf-8")
 
     meta_doc = {
         "organization": org.name,
@@ -180,19 +182,26 @@ Compare the resulting hashes against the values recorded in manifest.json.
 
 def _xlsx(rows, meta, note) -> bytes:
     from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
     from openpyxl.styles import Font
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Audit"
-    ws.append(COLUMNS)
-    for cell in ws[1]:
-        cell.font = Font(bold=True)
-    for r in rows:
-        ws.append([_safe(c) for c in r])
-    ws.freeze_panes = "A2"
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Audit")
     for i, width in enumerate((20, 28, 28, 24, 38, 40, 8, 40, 40, 40, 16, 34), start=1):
         ws.column_dimensions[chr(64 + i)].width = width
+    ws.freeze_panes = "A2"
+
+    bold = Font(bold=True)
+    header_cells = []
+    for col in COLUMNS:
+        cell = WriteOnlyCell(ws, value=col)
+        cell.font = bold
+        header_cells.append(cell)
+    ws.append(header_cells)
+
+    for r in rows:
+        ws.append([_safe(c) for c in r])
+
     info = wb.create_sheet("About")
     for line in meta + ([note] if note else []):
         info.append([line])
@@ -202,13 +211,14 @@ def _xlsx(rows, meta, note) -> bytes:
 
 
 def _pdf(rows, meta, note) -> bytes:
+    import textwrap
+
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     styles = getSampleStyleSheet()
-    small = styles["BodyText"].clone("small", fontSize=7, leading=8.5)
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=24, rightMargin=24, topMargin=24, bottomMargin=24,
                             title="Audit evidence")
@@ -218,19 +228,39 @@ def _pdf(rows, meta, note) -> bytes:
         story.append(Paragraph(f"<b>{note}</b>", styles["Normal"]))
     story.append(Spacer(1, 8))
 
-    def cell(text, n=90):
-        text = str(text or "")
-        text = text if len(text) <= n else text[: n - 1] + "…"
-        return Paragraph(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), small)
+    def cell(text, max_len=90, wrap_at=30):
+        s = str(text or "")
+        if len(s) > max_len:
+            s = s[: max_len - 1] + "…"
+        if len(s) > wrap_at:
+            return textwrap.fill(s, width=wrap_at, break_long_words=True, break_on_hyphens=False)
+        return s
 
-    data = [[Paragraph(f"<b>{h}</b>", small) for h in ("When (UTC)", "Actor", "Action", "Entity", "Site", "Change")]]
-    for r in rows:
-        change = r[8] or r[9]
-        data.append([cell(r[0], 20), cell(r[1], 40), cell(r[2], 40), cell(f"{r[3]} {r[5]}", 70), cell(r[6], 10),
-                     cell(change, 110)])
-    table = Table(data, repeatRows=1, colWidths=[78, 120, 110, 190, 36, 280])
-    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                               ("GRID", (0, 0), (-1, -1), 0.25, colors.grey)]))
-    story.append(table)
+    header = ["When (UTC)", "Actor", "Action", "Entity", "Site", "Change"]
+    style = TableStyle([
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("LEADING", (0, 0), (-1, -1), 8.5),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+    ])
+    col_widths = [78, 120, 110, 190, 36, 280]
+    formatted = [
+        [cell(r[0], 20, 20), cell(r[1], 40, 26), cell(r[2], 40, 24), cell(f"{r[3]} {r[5]}", 70, 42),
+         cell(r[6], 10, 10), cell(r[8] or r[9], 110, 62)]
+        for r in rows
+    ]
+    chunk_size = 250
+    if not formatted:
+        t = Table([header], repeatRows=1, colWidths=col_widths)
+        t.setStyle(style)
+        story.append(t)
+    else:
+        for i in range(0, len(formatted), chunk_size):
+            t = Table([header] + formatted[i : i + chunk_size], repeatRows=1, colWidths=col_widths)
+            t.setStyle(style)
+            story.append(t)
     doc.build(story)
     return out.getvalue()

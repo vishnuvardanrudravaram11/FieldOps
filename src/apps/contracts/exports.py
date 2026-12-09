@@ -250,14 +250,25 @@ def build_bulk_export(fmt: str, qs, org, *, actor=None, filters_text: str = "") 
 
 def _build_bulk_xlsx(rows, meta) -> bytes:
     from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Warranty Details"
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Warranty Details")
+    ws.freeze_panes = "A2"
 
-    # Header styling
+    # Estimate column widths from header + first 50 rows before appending
+    sample_rows = rows[:50]
+    for col_idx, col_name in enumerate(COLUMNS, start=1):
+        max_len = len(str(col_name or ""))
+        for r in sample_rows:
+            if col_idx - 1 < len(r):
+                vlen = len(str(r[col_idx - 1] or ""))
+                if vlen > max_len:
+                    max_len = vlen
+        ws.column_dimensions[get_column_letter(col_idx)].width = max(12, min(max_len + 3, 40))
+
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
     header_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -268,46 +279,28 @@ def _build_bulk_xlsx(rows, meta) -> bytes:
         bottom=Side(style="thin", color="CBD5E1"),
     )
 
-    ws.append(COLUMNS)
-    for _col_idx, cell in enumerate(ws[1], start=1):
-        cell.font = header_font
-        cell.fill = header_fill
-        cell.alignment = header_align
-        cell.border = thin_border
-
+    header_cells = []
+    for col in COLUMNS:
+        c = WriteOnlyCell(ws, value=col)
+        c.font = header_font
+        c.fill = header_fill
+        c.alignment = header_align
+        c.border = thin_border
+        header_cells.append(c)
+    ws.append(header_cells)
     ws.row_dimensions[1].height = 28
 
-    # Data rows
-    row_font = Font(name="Calibri", size=10)
     for r in rows:
         ws.append([_safe(c) for c in r])
 
-    for row_cells in ws.iter_rows(min_row=2, max_row=len(rows) + 1):
-        for cell in row_cells:
-            cell.font = row_font
-            cell.border = thin_border
-
-    ws.freeze_panes = "A2"
-
-    # Auto-adjust column widths (with sane caps)
-    for col in ws.columns:
-        col_letter = get_column_letter(col[0].column)
-        max_len = 0
-        for cell in col[:50]:  # sample first 50 rows
-            val_str = str(cell.value or "")
-            if len(val_str) > max_len:
-                max_len = len(val_str)
-        ws.column_dimensions[col_letter].width = max(12, min(max_len + 3, 40))
-
-    # Metadata sheet
     ws_meta = wb.create_sheet("Export Information")
-    ws_meta.append(["FieldOps Nexus — Warranty Export Summary"])
-    ws_meta["A1"].font = Font(name="Calibri", size=14, bold=True, color="1E293B")
+    ws_meta.column_dimensions["A"].width = 50
+    title_cell = WriteOnlyCell(ws_meta, value="FieldOps Nexus — Warranty Export Summary")
+    title_cell.font = Font(name="Calibri", size=14, bold=True, color="1E293B")
+    ws_meta.append([title_cell])
     ws_meta.append([])
     for line in meta:
         ws_meta.append([line])
-        ws_meta.cell(row=ws_meta.max_row, column=1).font = Font(name="Calibri", size=10)
-    ws_meta.column_dimensions["A"].width = 50
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -376,8 +369,51 @@ def _build_bulk_pdf(rows, meta, org) -> bytes:
         Spacer(1, 10),
     ]
 
-    # Subset of core columns for landscape summary table
     headers = ["Reference", "Title", "Type", "Status", "Provider", "Site", "Valid Dates", "Covered Assets"]
+    col_widths = [80, 130, 80, 60, 110, 45, 120, 165]
+    if len(rows) > 100:
+        import textwrap
+
+        def _wrap(val, width, max_len=120):
+            s = str(val or "—")
+            if len(s) > max_len:
+                s = s[: max_len - 1] + "…"
+            return textwrap.fill(s, width=width, break_long_words=True, break_on_hyphens=False) if len(s) > width else s
+
+        fast_style = TableStyle([
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("LEADING", (0, 0), (-1, -1), 8.5),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ])
+        formatted = [
+            [
+                _wrap(r[0], 18, 40),
+                _wrap(r[1], 28, 80),
+                _wrap(r[2], 18, 30),
+                _wrap(r[3], 14, 24),
+                _wrap(r[4], 24, 60),
+                _wrap(r[8], 10, 20),
+                f"{r[10]} → {r[11]}",
+                _wrap(r[13] or "No assets", 36, 120),
+            ]
+            for r in rows
+        ]
+        for i in range(0, len(formatted), 200):
+            t = Table([headers] + formatted[i : i + 200], repeatRows=1, colWidths=col_widths)
+            t.setStyle(fast_style)
+            story.append(t)
+        doc.build(story)
+        return buf.getvalue()
+
     table_data = [[Paragraph(h, header_style) for h in headers]]
 
     for r in rows:
@@ -401,7 +437,7 @@ def _build_bulk_pdf(rows, meta, org) -> bytes:
             Paragraph(_esc(assets), cell_style),
         ])
 
-    table = Table(table_data, repeatRows=1, colWidths=[80, 130, 80, 60, 110, 45, 120, 165])
+    table = Table(table_data, repeatRows=1, colWidths=col_widths)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
         ("ALIGN", (0, 0), (-1, -1), "LEFT"),

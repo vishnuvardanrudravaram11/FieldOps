@@ -21,6 +21,16 @@ def env_bool(name: str, default: bool = False) -> bool:
     return str(os.environ.get(name, str(default))).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def env_int(name: str, default: int, *, minimum: int = 0) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return max(minimum, int(raw.strip()))
+    except ValueError:
+        return default
+
+
 def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
 
@@ -31,17 +41,25 @@ def database_from_url(url: str) -> dict:
         raise RuntimeError("DATABASE_URL must be a PostgreSQL URL (postgres://...). PostgreSQL is mandatory.")
     query = parse_qs(parsed.query)
     options = {"sslmode": query["sslmode"][0]} if "sslmode" in query else {}
-    return {
+    port = str(parsed.port or 5432)
+    disable_prepared = env_bool("DB_DISABLE_PREPARED_STATEMENTS", port == "6543")
+    if disable_prepared:
+        options["prepare_threshold"] = None
+    db_config = {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": parsed.path.lstrip("/"),
         "USER": unquote(parsed.username or ""),
         "PASSWORD": unquote(parsed.password or ""),
         "HOST": parsed.hostname or "localhost",
-        "PORT": str(parsed.port or 5432),
-        "CONN_MAX_AGE": 60,
+        "PORT": port,
+        "CONN_MAX_AGE": env_int("DB_CONN_MAX_AGE", 60, minimum=0),
+        "CONN_HEALTH_CHECKS": env_bool("DB_CONN_HEALTH_CHECKS", False),
         "ATOMIC_REQUESTS": False,  # transactions are explicit in the service layer
         "OPTIONS": options,
     }
+    if disable_prepared or env_bool("DB_DISABLE_SERVER_SIDE_CURSORS", port == "6543"):
+        db_config["DISABLE_SERVER_SIDE_CURSORS"] = True
+    return db_config
 
 
 SECRET_KEY = env("DJANGO_SECRET_KEY", required=True)
@@ -106,6 +124,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "apps.core.middleware.AuthPrefixRewriteMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
