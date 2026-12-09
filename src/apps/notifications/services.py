@@ -22,18 +22,35 @@ def notify(org, recipients, *, title: str, body: str = "", link: str = "", level
            source: str = "", email: bool = False) -> list[Notification]:
     """Creates in-app notifications for each recipient (users with an ACTIVE membership in ``org``);
     optionally also emails them through Celery. Recipients outside the organization are ignored."""
+    from apps.core.tenant import get_current_org
     from apps.tenancy.models import Membership
 
-    ids = {getattr(r, "pk", r) for r in recipients}
-    valid = Membership.objects.unscoped().filter(
-        organization=org, user_id__in=ids, status=Membership.Status.ACTIVE
-    ).select_related("user")
-    created = []
-    for m in valid:
-        n = Notification(organization=org, recipient=m.user, title=title[:160], body=body, link=link[:300],
-                         level=level, source=source[:60])
-        n.save()
-        created.append(n)
+    ids = {getattr(r, "pk", r) for r in recipients if r is not None}
+    if not ids:
+        return []
+    ctx = get_current_org()
+    if ctx is not None and org.pk != ctx.pk:
+        raise ValueError("Cross-tenant write blocked: object organization differs from active tenant.")
+    user_ids = list(
+        Membership.objects.unscoped()
+        .filter(organization=org, user_id__in=ids, status=Membership.Status.ACTIVE)
+        .values_list("user_id", flat=True)
+    )
+    if not user_ids:
+        return []
+    created = [
+        Notification(
+            organization=org,
+            recipient_id=uid,
+            title=title[:160],
+            body=body,
+            link=link[:300],
+            level=level,
+            source=source[:60],
+        )
+        for uid in user_ids
+    ]
+    Notification.objects.bulk_create(created)
     if email and created:
         pks = [str(n.pk) for n in created]
         transaction.on_commit(lambda: _safe_delay_notification(pks))

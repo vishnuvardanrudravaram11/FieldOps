@@ -14,6 +14,7 @@ from psycopg import sql
 
 from apps.audit import services as audit
 from apps.core.exceptions import Conflict, NotFound, PermissionDenied, ValidationFailed
+from apps.rbac import cache as rbac_cache
 from apps.rbac import services as rbac
 from apps.rbac.models import Role
 
@@ -130,6 +131,7 @@ def set_organization_status(org: Organization, *, active: bool, actor=None, reas
     org.status = target
     org.suspended_reason = "" if active else reason.strip()[:300]
     org.save(update_fields=["status", "suspended_reason", "updated_at"])
+    user_ids = list(Membership.objects.filter(organization=org).values_list("user_id", flat=True))
     if active:
         Membership.objects.filter(organization=org, status=Membership.Status.SUSPENDED).update(
             status=Membership.Status.ACTIVE
@@ -138,6 +140,7 @@ def set_organization_status(org: Organization, *, active: bool, actor=None, reas
         Membership.objects.filter(organization=org, status=Membership.Status.ACTIVE).update(
             status=Membership.Status.SUSPENDED
         )
+    rbac_cache.invalidate_org_tenancy(org.pk, user_ids=user_ids)
     audit.record("organization.activated" if active else "organization.suspended", actor=actor,
                  organization=org, target=org, before=before,
                  after={"status": org.status, "suspended_reason": org.suspended_reason}, request=request)
@@ -270,6 +273,7 @@ def permanently_delete_organization(org: Organization, *, actor, reason: str = "
 
     org_name = org.name
     org_id = str(org.pk)
+    user_ids = list(Membership.objects.filter(organization=org).values_list("user_id", flat=True))
     del_reason = (reason or org.deletion_reason or "").strip()
 
     audit.record(
@@ -353,6 +357,7 @@ def permanently_delete_organization(org: Organization, *, actor, reason: str = "
                     cur.execute("UPDATE audit_auditlog SET organization_id = NULL WHERE organization_id = %s", [org_id])
                 cur.execute("DELETE FROM tenancy_organization WHERE id = %s", [org_id])
 
+    rbac_cache.invalidate_org_tenancy(org_id, user_ids=user_ids)
     return True, f"Organization '{org_name}' permanently deleted."
 
 
@@ -372,6 +377,7 @@ def delete_organization(org: Organization, *, actor, reason: str = "", request=N
 
     org_name = org.name
     org_id = str(org.pk)
+    user_ids = list(Membership.objects.filter(organization=org).values_list("user_id", flat=True))
     del_reason = (reason or org.deletion_reason or "").strip()
 
     audit.record(
@@ -387,11 +393,13 @@ def delete_organization(org: Organization, *, actor, reason: str = "", request=N
     try:
         with transaction.atomic():
             org.delete()
+        rbac_cache.invalidate_org_tenancy(org_id, user_ids=user_ids)
         return True, f"Organization '{org_name}' permanently deleted."
     except (ProtectedError, IntegrityError):
         Membership.objects.filter(organization=org, status=Membership.Status.ACTIVE).update(
             status=Membership.Status.SUSPENDED
         )
+        rbac_cache.invalidate_org_tenancy(org.pk, user_ids=user_ids)
         actor_label = getattr(actor, "full_name", None) or getattr(actor, "email", "platform admin")
         org.status = Organization.Status.SUSPENDED
         now_str = timezone.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -567,6 +575,7 @@ def set_member_active(membership: Membership, *, active: bool, actor, request=No
         membership.activated_at = timezone.now()
     rbac.clear_cache(membership)
     membership.save(update_fields=["status", "activated_at", "updated_at"])
+    rbac_cache.invalidate_membership(membership)
     user = membership.user
     if not active:
         other_active = Membership.objects.filter(user=user, status=Membership.Status.ACTIVE).exclude(pk=membership.pk).exists()

@@ -410,7 +410,7 @@ class SLAProfileViewSet(TenantAPIMixin, viewsets.ViewSet):
     def list(self, request):
         return paginate(
             request,
-            selectors.profiles_for(request.organization).prefetch_related("targets", "rules"),
+            selectors.profiles_for(request.organization),
             ProfileSerializer,
         )
 

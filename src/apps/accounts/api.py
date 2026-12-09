@@ -124,8 +124,8 @@ class BoundedTokenObtainPairSerializer(TokenObtainPairSerializer):
             user = getattr(self, "user", None)
             if user and not (user.is_superuser or user.is_staff or getattr(user, "is_platform_admin", False)):
                 from apps.tenancy.models import Membership
-                user_memberships = Membership.objects.filter(user=user)
-                if user_memberships.exists() and not user_memberships.filter(status=Membership.Status.ACTIVE).exists():
+                statuses = set(Membership.objects.filter(user=user).values_list("status", flat=True))
+                if statuses and Membership.Status.ACTIVE not in statuses:
                     from rest_framework import exceptions
                     raise exceptions.AuthenticationFailed("User account is inactive or suspended.")
             if getattr(settings, "AXES_ENABLED", True) and http_request and getattr(self, "user", None):

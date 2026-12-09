@@ -7,6 +7,7 @@ description = "FieldOps Nexus - multi-tenant Enterprise Asset, Maintenance & Fie
 requires-python = ">=3.11"
 dependencies = [
     "Django>=5.2,<5.3",
+    "argon2-cffi>=25.1",
     "djangorestframework>=3.15",
     "djangorestframework-simplejwt>=5.3",
     "drf-spectacular>=0.27",

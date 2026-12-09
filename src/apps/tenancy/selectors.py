@@ -24,6 +24,13 @@ def active_memberships(user):
     )
 
 
+def cached_active_memberships(user):
+    """Cached list of ACTIVE memberships + organizations for ``user`` (version-invalidated)."""
+    from apps.rbac import cache as rbac_cache
+
+    return rbac_cache.get_cached_user_memberships(user, lambda: list(active_memberships(user)))
+
+
 def resolve_membership(user, *, org_key: str | None = None, session_org_id: str | None = None, candidates=None):
     """Returns the active Membership for this request, or None if the user has not chosen/cannot be
     defaulted. Raises PermissionDenied for explicit-but-invalid selections and suspended organizations.
@@ -31,7 +38,7 @@ def resolve_membership(user, *, org_key: str | None = None, session_org_id: str 
     if user is None or not user.is_authenticated:
         return None
     if candidates is None:
-        candidates = list(active_memberships(user))
+        candidates = cached_active_memberships(user)
     chosen = None
     if org_key:
         chosen = next((m for m in candidates if m.organization.slug == org_key or str(m.organization_id) == org_key), None)
@@ -87,3 +94,12 @@ def is_organization_member(user, org) -> bool:
     if not user or not org:
         return False
     return Membership.objects.unscoped().filter(user=user, organization=org).exists()
+
+
+def membership_org_user_ids(membership_id):
+    return (
+        Membership.objects.unscoped()
+        .filter(pk=membership_id)
+        .values_list("organization_id", "user_id")
+        .first()
+    )

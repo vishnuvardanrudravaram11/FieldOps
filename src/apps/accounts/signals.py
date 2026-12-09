@@ -8,7 +8,7 @@ from apps.audit import services as audit
 def _orgs_of(user):
     from apps.tenancy import selectors
 
-    return [m.organization for m in selectors.active_memberships(user)] or [None]
+    return [m.organization for m in selectors.cached_active_memberships(user)] or [None]
 
 
 @receiver(user_logged_in)

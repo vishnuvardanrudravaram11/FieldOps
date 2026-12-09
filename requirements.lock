@@ -1,10 +1,13 @@
 amqp==5.4.2
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
 asgiref==3.13.0
 attrs==26.1.0
 billiard==4.3.2
 boto3==1.44.11
 botocore==1.44.11
 celery==5.7.0
+cffi==2.1.1
 charset-normalizer==3.5.3
 click-didyoumean==0.3.1
 click-plugins==1.1.1.2
@@ -33,6 +36,7 @@ pillow==13.0.0
 prompt_toolkit==3.0.53
 psycopg-binary==3.3.9
 psycopg==3.3.9
+pycparser==3.12
 Pygments==2.21.0
 PyJWT==2.15.1
 python-barcode==0.16.1

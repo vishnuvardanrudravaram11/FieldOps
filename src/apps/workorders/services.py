@@ -1,3 +1,4 @@
+import copy
 from datetime import timedelta
 from decimal import Decimal
 
@@ -110,19 +111,25 @@ def _transition(work_order, target):
                                 code="invalid_work_order_transition")
 
 
+def _lock_wo(work_order):
+    return WorkOrder.objects.select_for_update(of=("self",)).select_related(
+        "organization", "site", "assigned_to__user"
+    ).get(pk=work_order.pk)
+
+
 @transaction.atomic
 def transition_work_order(work_order, target_status, *, membership, actor, permission, action,
-                          changes=None, reason="", metadata=None, request=None, expected_version=None):
+                          changes=None, reason="", metadata=None, request=None, expected_version=None,
+                          _locked: bool = False, _authorized: bool = False):
     """The single persistence boundary for work-order status transitions.
 
     Status-specific services validate their business prerequisites, then delegate
     status, version, event, and audit persistence to this function.
     """
-    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related(
-        "site", "assigned_to__user").get(pk=work_order.pk)
+    wo = work_order if _locked else _lock_wo(work_order)
     if membership is None and actor is not None:
         membership = Membership.objects.filter(organization=wo.organization, user=actor, status=Membership.Status.ACTIVE).first()
-    if actor is not None or membership is not None:
+    if not _authorized and (actor is not None or membership is not None):
         _need(membership, permission, wo.site)
     if expected_version is not None and int(expected_version) != wo.version:
         raise Conflict("This work order changed since you loaded it. Refresh and retry.",
@@ -133,14 +140,16 @@ def transition_work_order(work_order, target_status, *, membership, actor, permi
     for name, value in changes.items():
         setattr(wo, name, value)
     wo.status = target_status
-    update_fields = set(changes) | {"status", "updated_at"}
+    wo.version += 1
+    wo.updated_at = timezone.now()
+    update_fields = set(changes) | {"status", "version", "updated_at"}
     wo._workflow_transition_write = True
     try:
         wo.save(update_fields=update_fields)
     finally:
         del wo._workflow_transition_write
     _record(wo, actor=actor, action=action, before=before, notes=reason,
-            metadata=metadata, request=request)
+            metadata=metadata, request=request, bump_version=False)
     _sla().on_work_order_changed(wo, (before or {}).get("status", ""), target_status, actor=actor)
     if "priority" in (changes or {}) and (before or {}).get("priority") != wo.priority:
         _sla().on_work_order_updated(wo, (before or {}).get("priority"), actor=actor, request=request)
@@ -216,11 +225,12 @@ def _validate_linked_priority(work_order, priority):
     return
 
 
-def _record(wo, *, actor, action, before=None, notes="", metadata=None, request=None):
-    now = timezone.now()
-    WorkOrder.objects.filter(pk=wo.pk).update(version=F("version") + 1, updated_at=now)
-    wo.version += 1
-    wo.updated_at = now
+def _record(wo, *, actor, action, before=None, notes="", metadata=None, request=None, bump_version: bool = True):
+    if bump_version:
+        now = timezone.now()
+        WorkOrder.objects.filter(pk=wo.pk).update(version=F("version") + 1, updated_at=now)
+        wo.version += 1
+        wo.updated_at = now
     WorkOrderEvent.objects.create(organization=wo.organization, work_order=wo, actor=actor,
                                   assigned_to=wo.assigned_to, action=action,
                                   from_status=(before or {}).get("status", ""),
@@ -323,9 +333,7 @@ def _notify_transition(wo, action, actor):
         title, body = "Work order on hold", f"{wo.order_number}: {wo.hold_reason or wo.title}"
     elif action == "completed":
         title, body = "Work order awaiting review", f"{wo.order_number}: {wo.title} is completed."
-        recipients.update(m.user_id for m in Membership.objects.for_organization(wo.organization).filter(
-            status=Membership.Status.ACTIVE).select_related("user")
-            if rbac.has_permission(m, "work_order.review", wo.site))
+        recipients.update(rbac.user_ids_with_permission(wo.organization, "work_order.review", wo.site))
     elif action == "review_rejected" and wo.assigned_to_id:
         recipients.add(wo.assigned_to.user_id)
         title, body = "Work order returned for rework", f"{wo.order_number}: {wo.supervisor_notes}"
@@ -342,7 +350,9 @@ def _notify_transition(wo, action, actor):
 def get_work_order(membership, pk):
     try:
         return WorkOrder.objects.for_organization(membership.organization).select_related(
-            "site", "assigned_to__user", "created_by", "asset", "component").get(pk=pk)
+            "site", "assigned_to__user", "created_by", "asset", "component",
+            "source_request", "closed_by",
+        ).get(pk=pk)
     except WorkOrder.DoesNotExist as exc:
         raise NotFound("Work order not found.") from exc
 
@@ -475,7 +485,7 @@ def create_work_order(organization, *, site_id=None, title=None, actor, membersh
     if source_asset is None:
         raise ValidationFailed("Asset is required.", code="asset_required")
     from apps.assets.models import Asset, AssetComponent
-    source_asset = Asset.objects.for_organization(organization).filter(pk=source_asset.pk).first()
+    source_asset = Asset.objects.for_organization(organization).select_related("site", "organization").filter(pk=source_asset.pk).first()
     if source_asset is None:
         raise NotFound("Asset not found.")
     allowed_asset_statuses = (Asset.Status.ACTIVE, Asset.Status.UNDER_MAINTENANCE, Asset.Status.OUT_OF_SERVICE)
@@ -547,8 +557,9 @@ def update_work_order(wo, *, membership, actor, request=None, **values):
     """Edit mutable work-order details; lifecycle status is changed only by workflow services."""
     # Lock only the work-order row: assigned_to is nullable, and PostgreSQL
     # rejects FOR UPDATE on the nullable side of a select_related join.
-    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related("site", "assigned_to").get(pk=wo.pk)
+    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related("organization", "site", "assigned_to").get(pk=wo.pk)
     _need(membership, "work_order.update", wo.site)
+    before = _snapshot(wo)
     if wo.status not in (WorkOrder.Status.DRAFT, WorkOrder.Status.PLANNED):
         raise Conflict("Only Draft or Planned work orders can be edited here.", code="work_order_locked")
     unknown = set(values) - {
@@ -649,7 +660,6 @@ def update_work_order(wo, *, membership, actor, request=None, **values):
         if conflict:
             raise Conflict("Technician already has another active work order; only one active assignment is allowed.",
                            code="technician_conflict")
-    before = _snapshot(WorkOrder.objects.select_related("site").get(pk=wo.pk))
     try:
         wo.full_clean()
         wo.save()
@@ -681,7 +691,7 @@ def plan_work_order(wo, *, membership=None, actor=None, planned_start=None, plan
         from apps.assets.models import Asset
         if wo.asset.status in (Asset.Status.RETIRED, Asset.Status.DISPOSED):
             raise ValidationFailed(f"Cannot plan work order for an asset in status {wo.asset.status}.", code="asset_decommissioned")
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     _transition(wo, WorkOrder.Status.PLANNED)
     if not planned_start or not planned_end or planned_end <= planned_start:
         raise ValidationFailed("Planned end must be after planned start.")
@@ -726,14 +736,14 @@ def plan_work_order(wo, *, membership=None, actor=None, planned_start=None, plan
         changes["estimated_hours"] = estimated_hours
     return transition_work_order(wo, WorkOrder.Status.PLANNED, membership=membership, actor=actor,
         permission="work_order.plan", action="planned", changes=changes,
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
 
 
 @transaction.atomic
 def assign_work_order(wo, *, membership, actor, assignee_id, scheduled_start=None, scheduled_end=None,
                       expected_version=None, request=None):
     _need(membership, "work_order.assign", wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     if expected_version is not None and int(expected_version) != wo.version:
         raise Conflict("This work order changed since you loaded it. Refresh and retry.",
                        code="work_order_version_conflict")
@@ -752,14 +762,14 @@ def assign_work_order(wo, *, membership, actor, assignee_id, scheduled_start=Non
     if wo.estimated_hours is not None and Decimal(wo.estimated_hours) > Decimal(
             str((scheduled_end - scheduled_start).total_seconds())) / Decimal("3600"):
         raise ValidationFailed("Estimated hours cannot exceed the scheduled window.", code="estimate_exceeds_schedule")
-    candidate = WorkOrder.objects.select_related("site").get(pk=wo.pk)
+    candidate = copy.copy(wo)
     candidate.planned_start, candidate.planned_end = scheduled_start, scheduled_end
     warnings = validate_assignment(candidate, assigned)
     assigned_order = transition_work_order(wo, WorkOrder.Status.ASSIGNED, membership=membership, actor=actor,
         permission="work_order.assign", action="assigned", changes={"assigned_to": assigned,
             "planned_start": scheduled_start, "planned_end": scheduled_end},
         metadata={"membership_id": str(assigned.pk), "warnings": warnings},
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
     assignment = WorkOrderAssignment(
         organization=assigned_order.organization, work_order=assigned_order, technician=assigned,
         scheduled_start=assigned_order.planned_start, scheduled_end=assigned_order.planned_end,
@@ -778,7 +788,7 @@ def assign_work_order(wo, *, membership, actor, assignee_id, scheduled_start=Non
 def reschedule_assigned_work_order(wo, *, membership, actor, scheduled_start, scheduled_end,
                                    assignee_id=None, expected_version=None, request=None):
     """Update an ASSIGNED order's schedule and assignment atomically, without a status transition."""
-    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related("site", "assigned_to__user").get(pk=wo.pk)
+    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related("organization", "site", "assigned_to__user").get(pk=wo.pk)
     _need(membership, "work_order.assign", wo.site)
     if wo.status != WorkOrder.Status.ASSIGNED:
         raise Conflict("Only an Assigned work order can be rescheduled.", code="work_order_not_reschedulable")
@@ -802,7 +812,7 @@ def reschedule_assigned_work_order(wo, *, membership, actor, scheduled_start, sc
     if wo.estimated_hours is not None and Decimal(wo.estimated_hours) > Decimal(
             str((scheduled_end - scheduled_start).total_seconds())) / Decimal("3600"):
         raise ValidationFailed("Estimated hours cannot exceed the scheduled window.", code="estimate_exceeds_schedule")
-    candidate = WorkOrder.objects.select_related("site").get(pk=wo.pk)
+    candidate = copy.copy(wo)
     candidate.planned_start, candidate.planned_end = scheduled_start, scheduled_end
     warnings = validate_assignment(candidate, technician)
     before = _snapshot(wo)
@@ -831,7 +841,7 @@ def reassign_work_order(wo, *, membership, actor, assignee_id, scheduled_start=N
     - Previous technician execution revoked
     """
     _need(membership, "work_order.assign", wo.site)
-    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related("site", "assigned_to__user").get(pk=wo.pk)
+    wo = WorkOrder.objects.select_for_update(of=("self",)).select_related("organization", "site", "assigned_to__user").get(pk=wo.pk)
     if wo.status not in (WorkOrder.Status.ASSIGNED, WorkOrder.Status.DISPATCHED, WorkOrder.Status.ON_HOLD):
         raise Conflict(f"Cannot reassign work order in status {wo.status}.", code="invalid_reassign_status")
     if expected_version is not None and int(expected_version) != wo.version:
@@ -861,7 +871,7 @@ def reassign_work_order(wo, *, membership, actor, assignee_id, scheduled_start=N
                 str((scheduled_end - scheduled_start).total_seconds())) / Decimal("3600"):
             raise ValidationFailed("Estimated hours cannot exceed the scheduled window.", code="estimate_exceeds_schedule")
 
-    candidate = WorkOrder.objects.select_related("site").get(pk=wo.pk)
+    candidate = copy.copy(wo)
     if scheduled_start and scheduled_end:
         candidate.planned_start, candidate.planned_end = scheduled_start, scheduled_end
     warnings = validate_assignment(candidate, assigned)
@@ -905,7 +915,7 @@ reassign = reassign_work_order
 @transaction.atomic
 def dispatch_work_order(wo, *, membership, actor, expected_version=None, request=None):
     _need(membership, "work_order.dispatch", wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     _transition(wo, WorkOrder.Status.DISPATCHED)
     assignment = WorkOrderAssignment.objects.select_for_update().select_related(
         "technician__user").filter(work_order=wo).first()
@@ -921,13 +931,13 @@ def dispatch_work_order(wo, *, membership, actor, expected_version=None, request
                                code="assignment_schedule_invalid")
     return transition_work_order(wo, WorkOrder.Status.DISPATCHED, membership=membership, actor=actor,
         permission="work_order.dispatch", action="dispatched", changes={"dispatched_at": timezone.now()},
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
 
 
 @transaction.atomic
 def start_work_order(wo, *, membership, actor, expected_version=None, request=None):
     _need(membership, "work_order.start", wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     if wo.status != WorkOrder.Status.DISPATCHED:
         raise InvalidTransition(
             f"Cannot start work order from {wo.status}; only DISPATCHED work orders can be started.",
@@ -944,7 +954,7 @@ def start_work_order(wo, *, membership, actor, expected_version=None, request=No
         raise PermissionDenied("Only the assigned technician may start this work order.")
     wo = transition_work_order(wo, WorkOrder.Status.IN_PROGRESS, membership=membership, actor=actor,
         permission="work_order.start", action="started", changes={"started_at": timezone.now()},
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
     _sync_incident_request(wo, "started", actor, request)
     if wo.asset_id:
         from apps.assets import services as asset_services
@@ -975,7 +985,7 @@ def _assert_assignee_or_authorized(wo, membership, permission):
 @transaction.atomic
 def hold_work_order(wo, *, membership, actor, reason, expected_version=None, request=None):
     _need(membership, "work_order.hold", wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     _transition(wo, WorkOrder.Status.ON_HOLD)
     _assert_assignee_or_authorized(wo, membership, "work_order.hold")
     reason = (reason or "").strip()
@@ -983,13 +993,13 @@ def hold_work_order(wo, *, membership, actor, reason, expected_version=None, req
         raise ValidationFailed("A reason is required to put a work order on hold.")
     return transition_work_order(wo, WorkOrder.Status.ON_HOLD, membership=membership, actor=actor,
         permission="work_order.hold", action="held", changes={"hold_reason": reason}, reason=reason,
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
 
 
 @transaction.atomic
 def resume_work_order(wo, *, membership, actor, expected_version=None, request=None):
     _need(membership, ("work_order.start", "work_order.hold"), wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     if wo.status != WorkOrder.Status.ON_HOLD:
         raise InvalidTransition(
             f"Cannot resume work order from {wo.status}; only ON_HOLD work orders can be resumed.",
@@ -1007,7 +1017,7 @@ def resume_work_order(wo, *, membership, actor, expected_version=None, request=N
     perm = "work_order.start" if target_status == WorkOrder.Status.IN_PROGRESS else "work_order.hold"
     return transition_work_order(wo, target_status, membership=membership, actor=actor,
         permission=perm, action="resumed", changes={"hold_reason": ""},
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
 
 
 def _check_completion(wo, notes):
@@ -1033,7 +1043,7 @@ def _check_completion(wo, notes):
 @transaction.atomic
 def complete_work_order(wo, *, membership, actor, resolution_notes, expected_version=None, request=None):
     _need(membership, "work_order.complete", wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     _transition(wo, WorkOrder.Status.COMPLETED)
     can_act = (
         wo.assigned_to_id == membership.pk
@@ -1048,7 +1058,7 @@ def complete_work_order(wo, *, membership, actor, resolution_notes, expected_ver
     changes = {"resolution_notes": resolution_notes, "completed_at": timezone.now()}
     wo = transition_work_order(wo, WorkOrder.Status.COMPLETED, membership=membership, actor=actor,
         permission="work_order.complete", action="completed", changes=changes,
-        expected_version=expected_version, request=request)
+        expected_version=expected_version, request=request, _locked=True, _authorized=True)
     _sync_incident_request(wo, "completed", actor, request)
     return wo
 
@@ -1060,7 +1070,7 @@ def submit_for_review(wo, *, membership, actor, expected_version=None, request=N
     can_review = bool(membership and rbac.has_permission(membership, "work_order.review", wo.site))
     if not (can_complete or can_review or getattr(membership, "is_owner", False)):
         raise PermissionDenied("You do not have permission to submit this work order for review.")
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     _transition(wo, WorkOrder.Status.SUPERVISOR_REVIEW)
     can_act = (
         wo.assigned_to_id == membership.pk
@@ -1074,7 +1084,7 @@ def submit_for_review(wo, *, membership, actor, expected_version=None, request=N
     return transition_work_order(wo, WorkOrder.Status.SUPERVISOR_REVIEW, membership=membership, actor=actor,
         permission="work_order.review" if can_review else "work_order.complete",
         action="submitted_for_review", expected_version=expected_version,
-        request=request)
+        request=request, _locked=True, _authorized=True)
 
 
 submit_work_order_for_review = submit_for_review
@@ -1086,7 +1096,7 @@ def review_work_order(wo, *, membership, actor, approved, notes="", expected_ver
     """Single implementation for legacy review and explicit close/return actions."""
     code = "work_order.close" if approved else "work_order.review"
     _need(membership, code, wo.site)
-    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    wo = _lock_wo(wo)
     notes = (notes or "").strip()
     if wo.status != WorkOrder.Status.SUPERVISOR_REVIEW:
         verb = "closed" if approved else "reviewed"
@@ -1108,7 +1118,8 @@ def review_work_order(wo, *, membership, actor, approved, notes="", expected_ver
         changes = {"supervisor_notes": notes}
         action = "review_rejected"
     wo = transition_work_order(wo, target, membership=membership, actor=actor, permission=code,
-        action=action, changes=changes, reason=notes, expected_version=expected_version, request=request)
+        action=action, changes=changes, reason=notes, expected_version=expected_version,
+        request=request, _locked=True, _authorized=True)
     ClosureApproval.objects.create(organization=wo.organization, work_order=wo, approver=actor,
                                    decision=(ClosureApproval.Decision.APPROVED if approved
                                              else ClosureApproval.Decision.RETURNED), comment=notes)
@@ -1147,7 +1158,7 @@ def cancel_work_order(wo, *, membership, actor, reason="", expected_version=None
     wo = transition_work_order(
         wo, WorkOrder.Status.CANCELLED, membership=membership, actor=actor,
         permission="work_order.cancel", action="cancelled", reason=reason,
-        expected_version=expected_version, request=request,
+        expected_version=expected_version, request=request, _authorized=True,
     )
     _sync_incident_request(wo, "cancelled", actor, request)
     return wo

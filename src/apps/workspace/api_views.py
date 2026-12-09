@@ -285,11 +285,11 @@ class MyJobsAPIView(TenantAPIMixin, APIView):
     def get(self, request):
         status_filter = request.query_params.get("status", "active")
         search = request.query_params.get("q")
-        jobs = selectors.my_jobs(request.membership, status_filter=status_filter, search=search)
+        jobs = list(selectors.my_jobs(request.membership, status_filter=status_filter, search=search))
         capacity = selectors.daily_capacity_summary(request.membership)
         serializer = TechnicianJobSummarySerializer(jobs, many=True)
         return Response({
-            "count": jobs.count(),
+            "count": len(jobs),
             "status_filter": status_filter,
             "capacity": DailyCapacitySerializer(capacity).data,
             "jobs": serializer.data,

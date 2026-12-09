@@ -16,4 +16,5 @@ class RbacConfig(AppConfig):
 
     def ready(self):
         autodiscover_modules("permissions")  # every app's <app>/permissions.py registers its catalog
+        from . import signals  # noqa: F401
         post_migrate.connect(_sync, sender=self, dispatch_uid="rbac_sync_permissions_and_roles")

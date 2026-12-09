@@ -666,13 +666,53 @@ def ensure_default_template(org, *, actor, work_type="", template_ref="", reques
                         description=f"Standard verification checklist for {label.lower()} work orders.",
                         work_type=work_type or "", is_required=True, request=request)
 
-    items = [
+    spec_items = [
         ("Safety inspection completed and work area isolated", "BOOLEAN", True),
         ("Execution steps performed according to operational standard", "BOOLEAN", True),
         ("System operational verification and sign-off", "BOOLEAN", True),
         ("Technician observations & completion notes", "TEXT", False),
     ]
-    for prompt, item_type, req in items:
-        add_item(t, actor=actor, prompt=prompt, item_type=item_type, required=req, request=request)
+    from apps.audit.models import AuditLog
+    from apps.core.tenant import get_current_org
+
+    ctx = get_current_org()
+    if ctx is not None and org.pk != ctx.pk:
+        raise ValueError("Cross-tenant write blocked: object organization differs from active tenant.")
+
+    created_items = [
+        ChecklistItem(
+            organization=t.organization,
+            template=t,
+            position=idx,
+            prompt=prompt,
+            guidance="",
+            item_type=item_type,
+            required=bool(req),
+            evidence_required=False,
+        )
+        for idx, (prompt, item_type, req) in enumerate(spec_items, start=1)
+    ]
+    ChecklistItem.objects.bulk_create(created_items)
+    target_type = t._meta.label_lower
+    target_id = str(t.pk)
+    target_repr = str(t)[:300]
+    site_id = audit.site_of(t)
+    actor_email = getattr(actor, "email", "") or ""
+    ip = audit.client_ip(request)
+    AuditLog.objects.bulk_create([
+        AuditLog(
+            organization=t.organization,
+            actor=actor if (actor is not None and getattr(actor, "is_authenticated", True)) else None,
+            actor_email=actor_email,
+            action="checklist.item_added",
+            target_type=target_type,
+            target_id=target_id,
+            target_repr=target_repr,
+            after=audit.snapshot(item, ITEM_FIELDS),
+            site_id=site_id,
+            ip_address=ip,
+        )
+        for item in created_items
+    ])
 
     return activate_template(t, actor=actor, request=request)

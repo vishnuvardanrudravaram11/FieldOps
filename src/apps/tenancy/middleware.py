@@ -36,8 +36,8 @@ class TenantContextMiddleware:
 
     @staticmethod
     def _resolve_session_tenant(request, user):
-        # one query for the user's memberships, shared with the page shell (context processor) for this request
-        request.active_memberships = list(selectors.active_memberships(user))
+        # one cached lookup for the user's memberships, shared with the page shell (context processor) for this request
+        request.active_memberships = selectors.cached_active_memberships(user)
         try:
             membership = selectors.resolve_membership(
                 user, session_org_id=request.session.get(selectors.SESSION_KEY),

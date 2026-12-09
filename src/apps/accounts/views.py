@@ -49,7 +49,7 @@ class LoginView(auth_views.LoginView):
         if user:
             try:
                 from apps.tenancy import selectors
-                memberships = list(selectors.active_memberships(user))
+                memberships = selectors.cached_active_memberships(user)
                 if memberships and (selectors.SESSION_KEY not in self.request.session or not self.request.session[selectors.SESSION_KEY]):
                     self.request.session[selectors.SESSION_KEY] = str(memberships[0].organization_id)
             except Exception:
@@ -73,13 +73,12 @@ class LoginView(auth_views.LoginView):
             from apps.ui.utils import is_client_membership
 
             org_id = self.request.session.get(selectors.SESSION_KEY)
+            memberships = selectors.cached_active_memberships(user)
             membership = None
             if org_id:
-                membership = selectors.active_memberships(user).filter(organization_id=org_id).first()
-            if membership is None:
-                memberships = list(selectors.active_memberships(user))
-                if len(memberships) == 1:
-                    membership = memberships[0]
+                membership = next((m for m in memberships if str(m.organization_id) == str(org_id)), None)
+            if membership is None and len(memberships) == 1:
+                membership = memberships[0]
 
             if membership is not None:
                 is_client = is_client_membership(membership)
