@@ -34,6 +34,10 @@
   </div>
 {% else %}
   <form method="post" novalidate>{% csrf_token %}
+    <div style="display:none;" aria-hidden="true">
+      <label for="id_website">Website</label>
+      <input type="text" name="website" id="id_website" tabindex="-1" autocomplete="off">
+    </div>
     {% if form.non_field_errors %}
       <div class="alert alert-danger py-2 small mb-3">
         {% for err in form.non_field_errors %}{{ err }}{% endfor %}

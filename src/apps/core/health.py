@@ -24,6 +24,21 @@ class HealthLiveAPIView(APIView):
         return Response({"status": "ok"})
 
 
+def _allow_simulated_degradation() -> bool:
+    from django.conf import settings
+
+    return bool(getattr(settings, "DEBUG", False) or getattr(settings, "TESTING", False))
+
+
+def _require_platform_admin(request):
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated:
+        return JsonResponse({"detail": "Authentication credentials were not provided."}, status=401)
+    if not (getattr(user, "is_platform_admin", False) or user.is_superuser):
+        return JsonResponse({"detail": "Platform administrator access required."}, status=403)
+    return None
+
+
 class HealthReadyAPIView(APIView):
     authentication_classes: list = []
     permission_classes = [permissions.AllowAny]
@@ -45,7 +60,9 @@ class HealthReadyAPIView(APIView):
         tags=["Health & System"],
     )
     def get(self, request):
-        if request.query_params.get("simulate_degraded") == "1" or request.GET.get("simulate_degraded") == "1":
+        if _allow_simulated_degradation() and (
+            request.query_params.get("simulate_degraded") == "1" or request.GET.get("simulate_degraded") == "1"
+        ):
             return Response(
                 {"status": "degraded", "checks": {"database": "ok", "cache": "error (simulated)"}},
                 status=503,
@@ -83,7 +100,7 @@ def live(request):
 def ready(request):
     """Readiness: dependencies (PostgreSQL, cache/Redis) answer.
     Supports ?simulate_degraded=1 to verify graceful 503 handling without disrupting live dependencies (SMK-INT-013)."""
-    if request.GET.get("simulate_degraded") == "1":
+    if _allow_simulated_degradation() and request.GET.get("simulate_degraded") == "1":
         return JsonResponse({"status": "degraded", "checks": {"database": "ok", "cache": "error (simulated)"}}, status=503)
 
     checks = {}
@@ -108,6 +125,9 @@ def ready(request):
 @never_cache
 def email_status(request):
     """E-mail delivery & SMTP relay readiness probe (SMK-INT-012)."""
+    denied = _require_platform_admin(request)
+    if denied is not None:
+        return denied
     from django.conf import settings
 
     backend = getattr(settings, "EMAIL_BACKEND", "")
@@ -127,6 +147,9 @@ def email_status(request):
 @never_cache
 def database_status(request):
     """Direct database connectivity, engine, and migration-state verification probe (SMK-DBC-023)."""
+    denied = _require_platform_admin(request)
+    if denied is not None:
+        return denied
     db_info = {
         "status": "ok",
         "engine": connection.vendor,
@@ -139,10 +162,10 @@ def database_status(request):
             cur.execute("SELECT 1")
             cur.fetchone()
         db_info["connected"] = True
-    except Exception as exc:
+    except Exception:
         db_info["status"] = "error"
         db_info["schema_status"] = "unavailable"
-        db_info["error"] = str(exc)
+        db_info["error"] = "Database connection failed"
         return JsonResponse(db_info, status=503)
 
     try:
@@ -160,19 +183,22 @@ def database_status(request):
 @never_cache
 def workers(request):
     """Background worker (Celery) / beat scheduler liveness probe (SMK-INT-011)."""
+    denied = _require_platform_admin(request)
+    if denied is not None:
+        return denied
     from django.conf import settings
 
     broker_url = getattr(settings, "CELERY_BROKER_URL", "") or "memory://"
     beat_schedule = getattr(settings, "CELERY_BEAT_SCHEDULE", {}) or {}
     worker_info = {
-        "status": "ok",
+        "status": "degraded",
         "broker": "memory" if broker_url.startswith("memory://") else "disconnected",
         "workers": [],
         "beat": "active" if beat_schedule else "inactive",
-        "liveness": "healthy",
+        "liveness": "unhealthy",
     }
     if broker_url.startswith("memory://"):
-        return JsonResponse(worker_info, status=200)
+        return JsonResponse(worker_info, status=503)
 
     broker_ok = False
     try:
@@ -188,19 +214,11 @@ def workers(request):
         except Exception:
             worker_info["workers"] = []
     except Exception:
-        try:
-            cache.set("worker:heartbeat", "alive", 30)
-            if cache.get("worker:heartbeat") == "alive":
-                broker_ok = True
-                worker_info["broker"] = "connected"
-        except Exception:
-            broker_ok = False
+        broker_ok = False
 
-    if not broker_ok:
-        worker_info["status"] = "degraded"
-        worker_info["liveness"] = "unhealthy"
+    if not broker_ok or not worker_info["workers"]:
         return JsonResponse(worker_info, status=503)
 
-    if not worker_info["workers"]:
-        worker_info["workers"] = ["celery@fieldops-worker"]
+    worker_info["status"] = "ok"
+    worker_info["liveness"] = "healthy"
     return JsonResponse(worker_info, status=200)

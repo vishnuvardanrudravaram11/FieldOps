@@ -327,7 +327,9 @@ class ScheduleBoardView(TenantPermissionMixin, View):
             order.schedule_day = selected_date
             order.overdue = bool(order.due_at and order.due_at < timezone.now()
                                  and order.status not in (WorkOrder.Status.CLOSED, WorkOrder.Status.CANCELLED))
-            order.inactive_technician = bool(order.assigned_to_id and not order.assigned_to.is_active)
+            order.inactive_technician = bool(
+                order.assigned_to_id and (not order.assigned_to.is_active or not order.assigned_to.user.is_active)
+            )
             order.has_conflict = order.pk in conflicts
             order.can_assign = (order.status == WorkOrder.Status.PLANNED
                                 and rbac.has_permission(request.membership, "work_order.assign", order.site))
@@ -1233,8 +1235,8 @@ class WorkOrderActionView(TenantPermissionMixin, View):
                            "operation": self.operation.replace("_", " ").title(),
                            "expected_version": wo.version,
                            "is_close_action": self.operation == "close",
-                           "scheduled_start": wo.planned_start if self.operation == "assign" else None,
-                           "scheduled_end": wo.planned_end if self.operation == "assign" else None,
+                           "scheduled_start": wo.planned_start if self.operation in ("assign", "reassign") else None,
+                           "scheduled_end": wo.planned_end if self.operation in ("assign", "reassign") else None,
                            "labor_entries": wo.labor_entries.all(),
                            "material_entries": wo.material_entries.all(),
                            "evidence_count": wo.evidence_links.count()}, status=400)
@@ -1322,24 +1324,26 @@ class WorkOrderActionView(TenantPermissionMixin, View):
                 response["HX-Reswap"] = "none"
                 response["HX-Trigger"] = json.dumps({"workOrderActionError": {"message": exc.message}})
                 return response
-            if self.operation in ("plan", "complete", "labor", "materials"):
+            if self.operation in ("plan", "reassign", "complete", "labor", "materials"):
                 # Keep entered work details on screen when a backend guard blocks
                 # the action. Completion notes are committed with the transition;
                 # labor/material rows are committed only after validation passes.
                 form.add_error(None, exc.message)
-                label = {"plan": "Plan", "complete": "Complete", "labor": "Labor", "materials": "Materials"}[self.operation]
+                label = {"plan": "Plan", "reassign": "Reassign", "complete": "Complete", "labor": "Labor", "materials": "Materials"}[self.operation]
                 return render(request, "workorder/action.html", self._action_context(request, wo, form) | {
                     "wo": wo, "form": form,
                     "operation": label,
                     "expected_version": wo.version,
                     "is_close_action": False,
+                    "scheduled_start": wo.planned_start if self.operation in ("assign", "reassign") else None,
+                    "scheduled_end": wo.planned_end if self.operation in ("assign", "reassign") else None,
                     "labor_entries": wo.labor_entries.all(),
                     "material_entries": wo.material_entries.all(),
                     "evidence_count": wo.evidence_links.count(),
                 }, status=400)
             messages.error(request, exc.message)
             return redirect("workorders:detail", pk=wo.pk)
-        if self.operation == "assign":
+        if self.operation in ("assign", "reassign"):
             event = result.events.order_by("-created_at").first()
             for warning in (event.metadata.get("warnings", []) if event else []):
                 messages.warning(request, warning)

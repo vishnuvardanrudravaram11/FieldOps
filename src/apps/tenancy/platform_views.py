@@ -207,13 +207,47 @@ def organization_owner_credentials(request, org_id):
         return redirect("platform_admin:organizations")
 
     new_password = request.POST.get("new_password", "").strip()
-    if not new_password or len(new_password) < 8:
-        messages.error(request, "Password must be at least 8 characters long.")
+    if not new_password:
+        messages.error(request, "Password is required.")
         return redirect("platform_admin:organizations")
 
     owner_user = owner_m.user
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    try:
+        validate_password(new_password, user=owner_user)
+    except DjangoValidationError as exc:
+        for err in exc.messages:
+            messages.error(request, err)
+        return redirect("platform_admin:organizations")
+
     owner_user.set_password(new_password)
     owner_user.save(update_fields=["password"])
+
+    # Revoke active JWTs and Django sessions so old credentials cannot persist
+    from django.contrib.sessions.models import Session
+    from django.core.mail import send_mail
+    from django.utils import timezone
+
+    from apps.accounts.jwt_revocation import revoke_user_tokens
+
+    revoke_user_tokens(owner_user.pk)
+    owner_uid = str(owner_user.pk)
+    for session in Session.objects.filter(expire_date__gte=timezone.now()):
+        if session.get_decoded().get("_auth_user_id") == owner_uid:
+            session.delete()
+
+    send_mail(
+        subject="FieldOps Nexus: Organization owner password updated",
+        message=(
+            f"Your password for organization '{org.name}' was updated by a platform administrator. "
+            "All existing sessions have been signed out. If you did not expect this change, contact support immediately."
+        ),
+        from_email=None,
+        recipient_list=[owner_user.email],
+        fail_silently=True,
+    )
 
     audit_services.record(
         "auth.owner_password_reset_by_platform_admin",
