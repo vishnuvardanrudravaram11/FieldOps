@@ -93,7 +93,7 @@ class WorkOrderViewSet(TenantAPIMixin, viewsets.GenericViewSet):
         if not m:
             return WorkOrder.objects.none()
         qs = WorkOrder.objects.for_organization(m.organization).select_related(
-            "site", "assigned_to__user", "created_by", "asset", "component"
+            "site", "assigned_to__user", "asset", "component"
         ).prefetch_related("closure_approvals__approver")
         if not rbac.has_permission_anywhere(m, "work_order.view"):
             qs = qs.filter(assigned_to=m)

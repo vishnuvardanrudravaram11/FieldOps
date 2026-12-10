@@ -61,11 +61,11 @@ def _orders(request):
     qs = WorkOrder.objects.for_organization(m.organization).select_related("site", "assigned_to__user", "created_by")
     if not rbac.has_permission_anywhere(m, "work_order.view"):
         qs = qs.filter(assigned_to=m)
-    from apps.sites.models import Site
-    visible = [s.pk for s in Site.objects.for_organization(m.organization)
-               if rbac.has_permission(m, "work_order.view", s) or
-               rbac.has_permission(m, "work_order.view_assigned", s)]
-    return qs.filter(site_id__in=visible)
+    view_scope = rbac.site_scope(m, "work_order.view")
+    assigned_scope = rbac.site_scope(m, "work_order.view_assigned")
+    if view_scope.all_sites or assigned_scope.all_sites:
+        return qs
+    return qs.filter(site_id__in=(view_scope.site_ids | assigned_scope.site_ids))
 
 
 def _can_view(membership, wo):
@@ -110,11 +110,14 @@ class WorkOrderListView(TenantPermissionMixin, View):
         return super().dispatch(request, *args, **kwargs)
 
     def get(self, request):
-        qs = _orders(request)
-        # Keep the distinction between an actually empty visible dataset and a
-        # filtered query with no matches. Both remain within tenant/site scope.
-        has_visible_work_orders = qs.exists()
-        visible_sites = set(qs.values_list("site_id", flat=True).distinct())
+        base_qs = _orders(request)
+        qs = base_qs
+        counts = {
+            row["status"]: row["total"]
+            for row in base_qs.select_related(None).values("status").annotate(total=Count("pk"))
+        }
+        has_visible_work_orders = any(counts.values())
+        visible_sites = set(base_qs.select_related(None).values_list("site_id", flat=True).distinct())
         from apps.sites.models import Site
         sites = Site.objects.for_organization(request.organization).filter(pk__in=visible_sites).order_by("name")
         valid_site_ids = {str(site.pk) for site in sites}
@@ -172,7 +175,6 @@ class WorkOrderListView(TenantPermissionMixin, View):
         selected_ordering = raw_ordering if raw_ordering in allowed_ordering else ""
         qs = qs.order_by(ordering)
         card_statuses = [choice for choice in WorkOrder.Status.choices if choice[0] != WorkOrder.Status.CANCELLED]
-        counts = {row["status"]: row["total"] for row in _orders(request).values("status").annotate(total=Count("pk"))}
         query = request.GET.copy()
         query.pop("page", None)
         status_cards = [{"code": code, "label": label, "count": counts.get(code, 0),

@@ -18,6 +18,7 @@ from rest_framework.exceptions import (
 
 from apps.core import tenant
 from apps.core.exceptions import PermissionDenied as DomainPermissionDenied
+from apps.rbac import cache as rbac_cache
 from apps.rbac import services as rbac
 
 from . import selectors
@@ -30,6 +31,13 @@ class TenantAPIMixin:
 
     permission_map: dict[str, str] = {}
     required_permission: str | None = None
+
+    def dispatch(self, request, *args, **kwargs):
+        token = None if rbac_cache.has_request_cache() else rbac_cache.begin_request_cache()
+        try:
+            return super().dispatch(request, *args, **kwargs)
+        finally:
+            rbac_cache.end_request_cache(token)
 
     def initial(self, request, *args, **kwargs):
         method = request.method.lower()

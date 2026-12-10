@@ -1,5 +1,6 @@
 from apps.core import tenant
 from apps.core.exceptions import PermissionDenied
+from apps.rbac import cache as rbac_cache
 
 from . import selectors
 
@@ -17,6 +18,7 @@ class TenantContextMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        req_cache_token = rbac_cache.begin_request_cache()
         token = tenant.set_current(tenant.NO_TENANT)
         request.membership = None
         request.organization = None
@@ -33,6 +35,7 @@ class TenantContextMiddleware:
             return self.get_response(request)
         finally:
             tenant.reset_current(token)
+            rbac_cache.end_request_cache(req_cache_token)
 
     @staticmethod
     def _resolve_session_tenant(request, user):

@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from contextvars import ContextVar
 
 from django.conf import settings
 from django.core.cache import cache
@@ -27,6 +28,45 @@ log = logging.getLogger(__name__)
 
 CACHE_TTL = 30
 VER_TTL = 86400
+
+_REQ_CTX: ContextVar[dict | None] = ContextVar("fieldops_req_cache", default=None)
+
+
+def begin_request_cache():
+    """Activate an isolated per-request in-memory memoization dict."""
+    return _REQ_CTX.set({})
+
+
+def end_request_cache(token) -> None:
+    """Restore previous request memoization context on exit."""
+    if token is not None:
+        _REQ_CTX.reset(token)
+
+
+def clear_request_cache() -> None:
+    """Drop all memoized RBAC/tenancy/auth entries in the current request."""
+    ctx = _REQ_CTX.get()
+    if ctx is not None:
+        ctx.clear()
+
+
+def get_request_bucket(name: str) -> dict | None:
+    """Return a named per-request memoization bucket when inside an HTTP request."""
+    ctx = _REQ_CTX.get()
+    if ctx is None:
+        return None
+    return ctx.setdefault(name, {})
+
+
+def has_request_cache() -> bool:
+    """Return True when a per-request cache scope is already active."""
+    return _REQ_CTX.get() is not None
+
+
+def _set_request_version(key: str, ver: int) -> None:
+    vers = get_request_bucket("vers")
+    if vers is not None:
+        vers[key] = int(ver)
 
 STAFF_ROLE_KEYS = frozenset({
     "owner",
@@ -85,14 +125,21 @@ def _init_version() -> int:
 
 
 def _get_version(key: str) -> int:
+    vers = get_request_bucket("vers")
+    if vers is not None and key in vers:
+        return vers[key]
     try:
         ver = cache.get(key)
         if ver is not None:
-            return int(ver)
+            val = int(ver)
+            _set_request_version(key, val)
+            return val
         ver = _init_version()
         cache.add(key, ver, timeout=VER_TTL)
         loaded = cache.get(key)
-        return int(loaded) if loaded is not None else ver
+        val = int(loaded) if loaded is not None else ver
+        _set_request_version(key, val)
+        return val
     except Exception:
         log.debug("Cache version read failed for %s; falling back", key, exc_info=True)
         return _init_version()
@@ -101,17 +148,34 @@ def _get_version(key: str) -> int:
 def _get_versions_many(keys: list[str]) -> dict[str, int]:
     if not keys:
         return {}
+    vers = get_request_bucket("vers")
+    out: dict[str, int] = {}
+    missing: list[str] = []
+    if vers is not None:
+        for k in keys:
+            if k in vers:
+                out[k] = vers[k]
+            else:
+                missing.append(k)
+    else:
+        missing = list(keys)
+    if not missing:
+        return out
     try:
-        found = cache.get_many(keys)
+        found = cache.get_many(missing)
     except Exception:
         log.debug("Cache get_many failed; falling back", exc_info=True)
-        return {k: _init_version() for k in keys}
-    out: dict[str, int] = {}
-    for k in keys:
+        for k in missing:
+            out[k] = _init_version()
+        return out
+    for k in missing:
         v = found.get(k)
         if v is None:
             v = _get_version(k)
-        out[k] = int(v)
+        val = int(v)
+        out[k] = val
+        if vers is not None:
+            vers[k] = val
     return out
 
 
@@ -131,11 +195,12 @@ def _bump_with_on_commit(keys: list[str]) -> None:
     unique_keys = [k for k in dict.fromkeys(keys) if k]
     if not unique_keys:
         return
+    clear_request_cache()
     for k in unique_keys:
         _bump_key(k)
     if connection.in_atomic_block and not getattr(settings, "TESTING", False):
         captured = list(unique_keys)
-        transaction.on_commit(lambda: [_bump_key(k) for k in captured])
+        transaction.on_commit(lambda: [clear_request_cache()] + [_bump_key(k) for k in captured])
 
 
 def get_org_rbac_version(org_id) -> int:
@@ -183,6 +248,7 @@ def invalidate_membership_by_id(membership_id, *, user_id=None) -> None:
 def invalidate_membership(membership) -> None:
     if membership is None:
         return
+    clear_request_cache()
     membership._perm_cache = None
     membership._site_perm_cache = None
     membership._rbac_bundle_cache = None
@@ -282,12 +348,19 @@ def get_membership_rbac_bundle(membership) -> dict:
     if not (isinstance(pk, (uuid.UUID, int)) and isinstance(org_id, (uuid.UUID, int))):
         return _EMPTY_BUNDLE
 
+    req_bundles = get_request_bucket("bundles")
+    bundle_key = (str(org_id), str(pk))
+    if req_bundles is not None and bundle_key in req_bundles:
+        return req_bundles[bundle_key]
+
     org_ver_key = _org_rbac_ver_key(org_id)
     mem_ver_key = _member_rbac_ver_key(pk)
     live_vers = _get_versions_many([org_ver_key, mem_ver_key])
     ver_tuple = (live_vers[org_ver_key], live_vers[mem_ver_key])
     local = getattr(membership, "_rbac_bundle_cache", None)
     if isinstance(local, tuple) and len(local) == 2 and local[0] == ver_tuple:
+        if req_bundles is not None:
+            req_bundles[bundle_key] = local[1]
         return local[1]
 
     cache_key = f"rbac:bundle:{org_id}:v{ver_tuple[0]}:m{ver_tuple[1]}:{pk}"
@@ -305,6 +378,8 @@ def get_membership_rbac_bundle(membership) -> dict:
                 pass
 
     membership._rbac_bundle_cache = (ver_tuple, bundle)
+    if req_bundles is not None:
+        req_bundles[bundle_key] = bundle
     return bundle
 
 
@@ -316,15 +391,24 @@ def get_cached_user_memberships(user, loader):
     if not isinstance(user_id, (uuid.UUID, int)):
         return loader()
 
+    req_mems = get_request_bucket("memberships")
+    mem_key = str(user_id)
+    if req_mems is not None and mem_key in req_mems:
+        return req_mems[mem_key]
+
     user_ver = get_user_tenancy_version(user_id)
     local = getattr(user, "_active_memberships_ver_cache", None)
     if isinstance(local, tuple) and len(local) == 3 and local[0] == user_ver:
         cached_org_vers, cached_mems = local[1], local[2]
         if not cached_org_vers:
+            if req_mems is not None:
+                req_mems[mem_key] = cached_mems
             return cached_mems
         ver_keys = [_org_tenancy_ver_key(oid) for oid in cached_org_vers]
         live_vers = _get_versions_many(ver_keys)
         if all(live_vers.get(_org_tenancy_ver_key(oid)) == old_v for oid, old_v in cached_org_vers.items()):
+            if req_mems is not None:
+                req_mems[mem_key] = cached_mems
             return cached_mems
 
     cache_key = f"tenancy:mems:{user_id}:v{user_ver}"
@@ -351,6 +435,8 @@ def get_cached_user_memberships(user, loader):
                 for m in memberships:
                     m.user = user
                 user._active_memberships_ver_cache = (user_ver, cached_org_vers, memberships)
+                if req_mems is not None:
+                    req_mems[mem_key] = memberships
                 return memberships
 
     memberships = loader()
@@ -375,4 +461,6 @@ def get_cached_user_memberships(user, loader):
         except Exception:
             pass
     user._active_memberships_ver_cache = (user_ver, org_vers_snapshot, memberships)
+    if req_mems is not None:
+        req_mems[mem_key] = memberships
     return memberships
