@@ -16,7 +16,7 @@ from rest_framework.exceptions import (
     PermissionDenied as DRFPermissionDenied,
 )
 
-from apps.core import tenant
+from apps.core import read_cache, tenant
 from apps.core.exceptions import PermissionDenied as DomainPermissionDenied
 from apps.rbac import cache as rbac_cache
 from apps.rbac import services as rbac
@@ -34,9 +34,11 @@ class TenantAPIMixin:
 
     def dispatch(self, request, *args, **kwargs):
         token = None if rbac_cache.has_request_cache() else rbac_cache.begin_request_cache()
+        rc_token = read_cache.begin_request_mutation_tracking()
         try:
             return super().dispatch(request, *args, **kwargs)
         finally:
+            read_cache.end_request_mutation_tracking(rc_token)
             rbac_cache.end_request_cache(token)
 
     def initial(self, request, *args, **kwargs):
@@ -50,6 +52,21 @@ class TenantAPIMixin:
                 if method not in allowed:
                     raise DRFMethodNotAllowed(request.method)
         super().initial(request, *args, **kwargs)
+        if read_cache.is_cacheable_view(self, request):
+            hit_response, cache_key = read_cache.lookup_api_response(self, request)
+            if hit_response is not None:
+                # Bind pre-rendered JSON HttpResponse only after auth, tenancy, RBAC, and throttles pass.
+                setattr(self, method, lambda req, *a, **kw: hit_response)
+            elif cache_key:
+                request._read_cache_store_info = (cache_key, read_cache.current_request_mutation_flag())
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        store_info = getattr(request, "_read_cache_store_info", None)
+        if store_info and not getattr(response, "_read_cache_hit", False):
+            cache_key, mut_flag = store_info
+            read_cache.schedule_store_api_response(cache_key, response, mut_flag)
+        return response
 
     def get_permissions(self):
         return [permissions.IsAuthenticated(), HasOrgPermission()]

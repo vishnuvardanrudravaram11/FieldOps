@@ -347,6 +347,7 @@ class AssetCategoryViewSet(TenantAPIMixin, viewsets.ViewSet):
 @extend_schema(parameters=[ID_PARAM])
 class AssetViewSet(TenantAPIMixin, viewsets.ViewSet):
     pagination_class = StandardPagination
+    read_cache_domain_actions = {"changes": "audit"}
     permission_map = {
         "list": "asset.view", "retrieve": "asset.view", "create": "asset.create", "partial_update": "asset.update",
         "transition": "asset.change_status", "history": "asset.history.view",

@@ -7,9 +7,11 @@ No hardcoded values, no fake metrics, zero duplicate tables.
 from __future__ import annotations
 
 import datetime
+import hashlib
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
@@ -18,6 +20,7 @@ from django.utils import timezone
 from apps.assets.models import Asset
 from apps.incidents.models import Downtime, ServiceRequest
 from apps.inventory.models import StockBalance, StockMovement, WorkOrderPart
+from apps.rbac import cache as rbac_cache
 from apps.rbac import services as rbac
 from apps.rbac.models import MembershipRole, Role
 from apps.sites.models import Site
@@ -731,259 +734,335 @@ def compute_work_completion_trend(queryset, start_dt: datetime.datetime, end_dt:
 # --- HIGH LEVEL SECTION AGGREGATORS ---------------------------------------------------------
 
 
+def _cached_section_compute(
+    organization: Organization,
+    section: str,
+    *,
+    scope_id: str,
+    start_dt: datetime.datetime,
+    end_dt: datetime.datetime,
+    compute_fn,
+) -> dict[str, Any]:
+    """Cache aggregated dashboard dicts by org data version to speed up SSR & API calls."""
+    from apps.core import read_cache
+
+    if not read_cache.is_enabled():
+        return compute_fn()
+    org_id = getattr(organization, "pk", None)
+    if org_id is None:
+        return compute_fn()
+    ver = read_cache.get_org_biz_version(org_id)
+    raw_key = f"{section}:{org_id}:{ver}:{scope_id}:{start_dt.isoformat()}:{end_dt.isoformat()}"
+    cache_key = f"rc:dash:{hashlib.sha256(raw_key.encode('utf-8')).hexdigest()[:32]}"
+    try:
+        cached = cache.get(cache_key)
+    except Exception:
+        cached = None
+    if isinstance(cached, dict):
+        return cached
+    data = compute_fn()
+    if read_cache.is_enabled() and rbac_cache.can_populate_shared_cache():
+        try:
+            cache.set(cache_key, data, timeout=read_cache.get_ttl())
+        except Exception:
+            pass
+    return data
+
+
+def _sites_scope_key(sites: list[Site]) -> str:
+    return ",".join(sorted(str(s.pk) for s in sites))
+
+
 def get_operations_dashboard(organization: Organization, sites: list[Site], start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Consolidates Operations Section metrics."""
-    wo_snap = compute_work_order_snapshots(organization, sites)
-    mttr_res = compute_mttr(organization, sites, start_dt, end_dt)
-    dt_res = compute_downtime_hours(organization, sites, start_dt, end_dt)
-    util_res = compute_technician_utilization(organization, sites, start_dt, end_dt)
-    pm_res = compute_pm_compliance(organization, sites, start_dt, end_dt)
-    sla_res = compute_sla_breaches(organization, sites, start_dt, end_dt)
-    site_ids = [s.pk for s in sites]
-    completion_trend = compute_work_completion_trend(
-        WorkOrder.objects.filter(organization=organization, site_id__in=site_ids),
-        start_dt,
-        end_dt,
+    def _compute() -> dict[str, Any]:
+        wo_snap = compute_work_order_snapshots(organization, sites)
+        mttr_res = compute_mttr(organization, sites, start_dt, end_dt)
+        dt_res = compute_downtime_hours(organization, sites, start_dt, end_dt)
+        util_res = compute_technician_utilization(organization, sites, start_dt, end_dt)
+        pm_res = compute_pm_compliance(organization, sites, start_dt, end_dt)
+        sla_res = compute_sla_breaches(organization, sites, start_dt, end_dt)
+        site_ids = [s.pk for s in sites]
+        completion_trend = compute_work_completion_trend(
+            WorkOrder.objects.filter(organization=organization, site_id__in=site_ids),
+            start_dt,
+            end_dt,
+        )
+        completed_work_orders = sum(item["count"] for item in completion_trend)
+
+        overall_comp_str = f"{sla_res['overall_compliance']}%" if sla_res['overall_compliance'] is not None else "100.0%"
+        resp_comp_str = f"{sla_res['response_compliance']}%" if sla_res['response_compliance'] is not None else "100.0%"
+        reso_comp_str = f"{sla_res['resolution_compliance']}%" if sla_res['resolution_compliance'] is not None else "100.0%"
+
+        return {
+            "section": "operations",
+            "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
+            "sites_count": len(sites),
+            "kpis": {
+                "open_work_orders": wo_snap["open_count"],
+                "overdue_work_orders": wo_snap["overdue_count"],
+                "completed_work_orders": completed_work_orders,
+                "mttr": mttr_res["value"],
+                "downtime_hours": dt_res["value"],
+                "technician_utilization": util_res["value"],
+                "pm_compliance": pm_res["value"],
+                "sla_breaches": sla_res["value"],
+                "sla_compliance": overall_comp_str,
+                "response_compliance": resp_comp_str,
+                "resolution_compliance": reso_comp_str,
+            },
+            "details": {
+                "mttr_data": mttr_res,
+                "downtime_data": dt_res,
+                "utilization_data": util_res,
+                "pm_data": pm_res,
+                "sla_data": sla_res,
+                "completion_trend": completion_trend,
+                "status_distribution": wo_snap["status_distribution"],
+                "priority_distribution": wo_snap["priority_distribution"],
+            },
+        }
+
+    return _cached_section_compute(
+        organization, "operations", scope_id=_sites_scope_key(sites),
+        start_dt=start_dt, end_dt=end_dt, compute_fn=_compute,
     )
-    completed_work_orders = sum(item["count"] for item in completion_trend)
-
-    overall_comp_str = f"{sla_res['overall_compliance']}%" if sla_res['overall_compliance'] is not None else "100.0%"
-    resp_comp_str = f"{sla_res['response_compliance']}%" if sla_res['response_compliance'] is not None else "100.0%"
-    reso_comp_str = f"{sla_res['resolution_compliance']}%" if sla_res['resolution_compliance'] is not None else "100.0%"
-
-    return {
-        "section": "operations",
-        "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
-        "sites_count": len(sites),
-        "kpis": {
-            "open_work_orders": wo_snap["open_count"],
-            "overdue_work_orders": wo_snap["overdue_count"],
-            "completed_work_orders": completed_work_orders,
-            "mttr": mttr_res["value"],
-            "downtime_hours": dt_res["value"],
-            "technician_utilization": util_res["value"],
-            "pm_compliance": pm_res["value"],
-            "sla_breaches": sla_res["value"],
-            "sla_compliance": overall_comp_str,
-            "response_compliance": resp_comp_str,
-            "resolution_compliance": reso_comp_str,
-        },
-        "details": {
-            "mttr_data": mttr_res,
-            "downtime_data": dt_res,
-            "utilization_data": util_res,
-            "pm_data": pm_res,
-            "sla_data": sla_res,
-            "completion_trend": completion_trend,
-            "status_distribution": wo_snap["status_distribution"],
-            "priority_distribution": wo_snap["priority_distribution"],
-        },
-    }
 
 
 def get_assets_dashboard(organization: Organization, sites: list[Site], start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Consolidates Assets Section metrics (Downtime, MTBF, Top Failing Equipment)."""
-    site_ids = [s.pk for s in sites]
-    asset_counts = Asset.objects.filter(organization=organization, site_id__in=site_ids).aggregate(
-        total=Count("id"),
-        active=Count("id", filter=Q(status=Asset.Status.ACTIVE)),
-        maintenance=Count("id", filter=Q(status=Asset.Status.UNDER_MAINTENANCE)),
-    )
-    total_assets = asset_counts["total"] or 0
-    active_assets = asset_counts["active"] or 0
-    maintenance_assets = asset_counts["maintenance"] or 0
-
-    dt_res = compute_downtime_hours(organization, sites, start_dt, end_dt)
-    mtbf_res = compute_mtbf(organization, sites, start_dt, end_dt, dt_res["numeric"])
-
-    # Top failing assets
-    top_failing = list(
-        Downtime.objects.filter(
-            organization=organization,
-            asset__site_id__in=site_ids,
-            started_at__gte=start_dt,
-            started_at__lte=end_dt,
+    def _compute() -> dict[str, Any]:
+        site_ids = [s.pk for s in sites]
+        asset_counts = Asset.objects.filter(organization=organization, site_id__in=site_ids).aggregate(
+            total=Count("id"),
+            active=Count("id", filter=Q(status=Asset.Status.ACTIVE)),
+            maintenance=Count("id", filter=Q(status=Asset.Status.UNDER_MAINTENANCE)),
         )
-        .values("asset__asset_tag", "asset__name", "asset__site__name")
-        .annotate(outage_count=Count("id"))
-        .order_by("-outage_count")[:5]
-    )
+        total_assets = asset_counts["total"] or 0
+        active_assets = asset_counts["active"] or 0
+        maintenance_assets = asset_counts["maintenance"] or 0
 
-    return {
-        "section": "assets",
-        "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
-        "kpis": {
-            "total_assets": total_assets,
-            "active_assets": active_assets,
-            "maintenance_assets": maintenance_assets,
-            "downtime_hours": dt_res["value"],
-            "mtbf": mtbf_res["value"],
-        },
-        "details": {
-            "downtime_data": dt_res,
-            "mtbf_data": mtbf_res,
-            "top_failing_assets": top_failing,
-        },
-    }
+        dt_res = compute_downtime_hours(organization, sites, start_dt, end_dt)
+        mtbf_res = compute_mtbf(organization, sites, start_dt, end_dt, dt_res["numeric"])
+
+        # Top failing assets
+        top_failing = list(
+            Downtime.objects.filter(
+                organization=organization,
+                asset__site_id__in=site_ids,
+                started_at__gte=start_dt,
+                started_at__lte=end_dt,
+            )
+            .values("asset__asset_tag", "asset__name", "asset__site__name")
+            .annotate(outage_count=Count("id"))
+            .order_by("-outage_count")[:5]
+        )
+
+        return {
+            "section": "assets",
+            "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
+            "kpis": {
+                "total_assets": total_assets,
+                "active_assets": active_assets,
+                "maintenance_assets": maintenance_assets,
+                "downtime_hours": dt_res["value"],
+                "mtbf": mtbf_res["value"],
+            },
+            "details": {
+                "downtime_data": dt_res,
+                "mtbf_data": mtbf_res,
+                "top_failing_assets": top_failing,
+            },
+        }
+
+    return _cached_section_compute(
+        organization, "assets", scope_id=_sites_scope_key(sites),
+        start_dt=start_dt, end_dt=end_dt, compute_fn=_compute,
+    )
 
 
 def get_maintenance_dashboard(organization: Organization, sites: list[Site], start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Consolidates Maintenance Section metrics (PM Compliance, PM vs Corrective ratio)."""
-    site_ids = [s.pk for s in sites]
-    pm_res = compute_pm_compliance(organization, sites, start_dt, end_dt)
+    def _compute() -> dict[str, Any]:
+        site_ids = [s.pk for s in sites]
+        pm_res = compute_pm_compliance(organization, sites, start_dt, end_dt)
 
-    orders = WorkOrder.objects.filter(
-        organization=organization,
-        site_id__in=site_ids,
-        created_at__gte=start_dt,
-        created_at__lte=end_dt,
-    )
-    type_counts = orders.aggregate(
-        corrective=Count("id", filter=Q(work_type=WorkOrder.WorkType.CORRECTIVE)),
-        preventive=Count("id", filter=Q(work_type=WorkOrder.WorkType.PREVENTIVE)),
-        emergency=Count("id", filter=Q(work_type=WorkOrder.WorkType.EMERGENCY)),
-    )
-    corrective_count = type_counts["corrective"] or 0
-    preventive_count = type_counts["preventive"] or 0
-    emergency_count = type_counts["emergency"] or 0
+        orders = WorkOrder.objects.filter(
+            organization=organization,
+            site_id__in=site_ids,
+            created_at__gte=start_dt,
+            created_at__lte=end_dt,
+        )
+        type_counts = orders.aggregate(
+            corrective=Count("id", filter=Q(work_type=WorkOrder.WorkType.CORRECTIVE)),
+            preventive=Count("id", filter=Q(work_type=WorkOrder.WorkType.PREVENTIVE)),
+            emergency=Count("id", filter=Q(work_type=WorkOrder.WorkType.EMERGENCY)),
+        )
+        corrective_count = type_counts["corrective"] or 0
+        preventive_count = type_counts["preventive"] or 0
+        emergency_count = type_counts["emergency"] or 0
 
-    return {
-        "section": "maintenance",
-        "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
-        "kpis": {
-            "pm_compliance": pm_res["value"],
-            "scheduled_pms": pm_res["total_due"],
-            "on_time_pms": pm_res["on_time"],
-            "missed_pms": pm_res["missed"],
-        },
-        "details": {
-            "pm_data": pm_res,
-            "work_type_mix": {
-                "Preventive": preventive_count,
-                "Corrective": corrective_count,
-                "Emergency": emergency_count,
+        return {
+            "section": "maintenance",
+            "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
+            "kpis": {
+                "pm_compliance": pm_res["value"],
+                "scheduled_pms": pm_res["total_due"],
+                "on_time_pms": pm_res["on_time"],
+                "missed_pms": pm_res["missed"],
             },
-        },
-    }
+            "details": {
+                "pm_data": pm_res,
+                "work_type_mix": {
+                    "Preventive": preventive_count,
+                    "Corrective": corrective_count,
+                    "Emergency": emergency_count,
+                },
+            },
+        }
+
+    return _cached_section_compute(
+        organization, "maintenance", scope_id=_sites_scope_key(sites),
+        start_dt=start_dt, end_dt=end_dt, compute_fn=_compute,
+    )
 
 
 def get_service_dashboard(organization: Organization, sites: list[Site], start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Consolidates Service & Requests Section metrics."""
-    site_ids = [s.pk for s in sites]
-    requests_qs = ServiceRequest.objects.filter(
-        organization=organization,
-        site_id__in=site_ids,
+    def _compute() -> dict[str, Any]:
+        site_ids = [s.pk for s in sites]
+        requests_qs = ServiceRequest.objects.filter(
+            organization=organization,
+            site_id__in=site_ids,
+        )
+        open_requests = requests_qs.exclude(status__in=["RESOLVED", "CLOSED", "CANCELLED"]).count()
+        total_new = requests_qs.filter(created_at__gte=start_dt, created_at__lte=end_dt).count()
+        sla_res = compute_sla_breaches(organization, sites, start_dt, end_dt)
+
+        overall_comp_str = f"{sla_res['overall_compliance']}%" if sla_res['overall_compliance'] is not None else "100.0%"
+        resp_comp_str = f"{sla_res['response_compliance']}%" if sla_res['response_compliance'] is not None else "100.0%"
+        reso_comp_str = f"{sla_res['resolution_compliance']}%" if sla_res['resolution_compliance'] is not None else "100.0%"
+
+        return {
+            "section": "service",
+            "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
+            "kpis": {
+                "open_requests": open_requests,
+                "new_requests_in_window": total_new,
+                "sla_breaches": sla_res["value"],
+                "sla_compliance": overall_comp_str,
+                "response_compliance": resp_comp_str,
+                "resolution_compliance": reso_comp_str,
+                "open_sla_breaches": sla_res["open_breaches"],
+                "response_breaches": sla_res["response_breaches"],
+                "resolution_breaches": sla_res["resolution_breaches"],
+            },
+            "details": {
+                "sla_data": sla_res,
+            },
+        }
+
+    return _cached_section_compute(
+        organization, "service", scope_id=_sites_scope_key(sites),
+        start_dt=start_dt, end_dt=end_dt, compute_fn=_compute,
     )
-    open_requests = requests_qs.exclude(status__in=["RESOLVED", "CLOSED", "CANCELLED"]).count()
-    total_new = requests_qs.filter(created_at__gte=start_dt, created_at__lte=end_dt).count()
-    sla_res = compute_sla_breaches(organization, sites, start_dt, end_dt)
-
-    overall_comp_str = f"{sla_res['overall_compliance']}%" if sla_res['overall_compliance'] is not None else "100.0%"
-    resp_comp_str = f"{sla_res['response_compliance']}%" if sla_res['response_compliance'] is not None else "100.0%"
-    reso_comp_str = f"{sla_res['resolution_compliance']}%" if sla_res['resolution_compliance'] is not None else "100.0%"
-
-    return {
-        "section": "service",
-        "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
-        "kpis": {
-            "open_requests": open_requests,
-            "new_requests_in_window": total_new,
-            "sla_breaches": sla_res["value"],
-            "sla_compliance": overall_comp_str,
-            "response_compliance": resp_comp_str,
-            "resolution_compliance": reso_comp_str,
-            "open_sla_breaches": sla_res["open_breaches"],
-            "response_breaches": sla_res["response_breaches"],
-            "resolution_breaches": sla_res["resolution_breaches"],
-        },
-        "details": {
-            "sla_data": sla_res,
-        },
-    }
 
 
 def get_inventory_dashboard(organization: Organization, sites: list[Site], start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Consolidates Inventory Section metrics (Parts consumption, low stock count, pending requests)."""
-    site_ids = [s.pk for s in sites]
-    balances = StockBalance.objects.filter(
-        organization=organization,
-        warehouse__site_id__in=site_ids,
-    ).select_related("part", "warehouse")
-    total_lines = balances.count()
-    low_stock_count = 0
-    for b in balances:
-        try:
-            if b.is_low:
-                low_stock_count += 1
-        except Exception:
-            continue
+    def _compute() -> dict[str, Any]:
+        site_ids = [s.pk for s in sites]
+        balances = StockBalance.objects.filter(
+            organization=organization,
+            warehouse__site_id__in=site_ids,
+        ).select_related("part", "warehouse")
+        total_lines = balances.count()
+        low_stock_count = 0
+        for b in balances:
+            try:
+                if b.is_low:
+                    low_stock_count += 1
+            except Exception:
+                continue
 
-    pending_requests_count = WorkOrderPart.objects.filter(
-        organization=organization,
-        work_order__site_id__in=site_ids,
-        status=WorkOrderPart.Status.REQUESTED,
-    ).count()
+        pending_requests_count = WorkOrderPart.objects.filter(
+            organization=organization,
+            work_order__site_id__in=site_ids,
+            status=WorkOrderPart.Status.REQUESTED,
+        ).count()
 
-    parts_res = compute_parts_consumption(organization, sites, start_dt, end_dt)
+        parts_res = compute_parts_consumption(organization, sites, start_dt, end_dt)
 
-    return {
-        "section": "inventory",
-        "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
-        "kpis": {
-            "pending_parts_requests": pending_requests_count,
-            "total_stock_lines": total_lines,
-            "low_stock_alerts": low_stock_count,
-            "net_parts_consumed": parts_res["value"],
-        },
-        "details": {
-            "parts_data": parts_res,
-        },
-    }
+        return {
+            "section": "inventory",
+            "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
+            "kpis": {
+                "pending_parts_requests": pending_requests_count,
+                "total_stock_lines": total_lines,
+                "low_stock_alerts": low_stock_count,
+                "net_parts_consumed": parts_res["value"],
+            },
+            "details": {
+                "parts_data": parts_res,
+            },
+        }
+
+    return _cached_section_compute(
+        organization, "inventory", scope_id=_sites_scope_key(sites),
+        start_dt=start_dt, end_dt=end_dt, compute_fn=_compute,
+    )
 
 
 def get_my_work_dashboard(membership: Membership, start_dt: datetime.datetime, end_dt: datetime.datetime) -> dict[str, Any]:
     """Dedicated metrics for authenticated field technician (own assigned jobs and labor)."""
     org = membership.organization
-    my_orders = WorkOrder.objects.filter(organization=org, assigned_to=membership)
 
-    open_jobs = my_orders.filter(
-        status__in=[WorkOrder.Status.ASSIGNED, WorkOrder.Status.DISPATCHED, WorkOrder.Status.IN_PROGRESS, WorkOrder.Status.ON_HOLD]
-    ).count()
+    def _compute() -> dict[str, Any]:
+        my_orders = WorkOrder.objects.filter(organization=org, assigned_to=membership)
 
-    in_progress = my_orders.filter(status=WorkOrder.Status.IN_PROGRESS).count()
-    completion_trend = compute_work_completion_trend(my_orders, start_dt, end_dt)
-    completed_in_window = my_orders.filter(
-        status__in=COMPLETED_WORK_ORDER_STATUSES,
-        completed_at__gte=start_dt,
-        completed_at__lte=end_dt,
-    ).count()
+        open_jobs = my_orders.filter(
+            status__in=[WorkOrder.Status.ASSIGNED, WorkOrder.Status.DISPATCHED, WorkOrder.Status.IN_PROGRESS, WorkOrder.Status.ON_HOLD]
+        ).count()
 
-    my_labor = WorkOrderLabor.objects.filter(
-        organization=org,
-        technician=membership,
-        work_date__gte=start_dt.date(),
-        work_date__lte=end_dt.date(),
+        in_progress = my_orders.filter(status=WorkOrder.Status.IN_PROGRESS).count()
+        completion_trend = compute_work_completion_trend(my_orders, start_dt, end_dt)
+        completed_in_window = my_orders.filter(
+            status__in=COMPLETED_WORK_ORDER_STATUSES,
+            completed_at__gte=start_dt,
+            completed_at__lte=end_dt,
+        ).count()
+
+        my_labor = WorkOrderLabor.objects.filter(
+            organization=org,
+            technician=membership,
+            work_date__gte=start_dt.date(),
+            work_date__lte=end_dt.date(),
+        )
+        total_hours = float(my_labor.aggregate(s=Sum("hours"))["s"] or Decimal("0.0"))
+
+        days = max(1, (end_dt.date() - start_dt.date()).days + 1)
+        capacity = days * 8.0
+        util_pct = round((total_hours / capacity) * 100.0, 1) if capacity > 0 else 0.0
+
+        return {
+            "section": "my_work",
+            "technician_name": membership.user.display_name if hasattr(membership.user, "display_name") else membership.user.email,
+            "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
+            "kpis": {
+                "open_jobs": open_jobs,
+                "active_in_progress": in_progress,
+                "completed_in_window": completed_in_window,
+                "logged_hours": f"{total_hours:.1f} h",
+                "utilization": f"{util_pct:.1f}%",
+            },
+            "details": {
+                "total_labor_hours": total_hours,
+                "available_capacity_hours": capacity,
+                "completion_trend": completion_trend,
+            },
+        }
+
+    return _cached_section_compute(
+        org, "my_work", scope_id=str(membership.pk),
+        start_dt=start_dt, end_dt=end_dt, compute_fn=_compute,
     )
-    total_hours = float(my_labor.aggregate(s=Sum("hours"))["s"] or Decimal("0.0"))
-
-    days = max(1, (end_dt.date() - start_dt.date()).days + 1)
-    capacity = days * 8.0
-    util_pct = round((total_hours / capacity) * 100.0, 1) if capacity > 0 else 0.0
-
-    return {
-        "section": "my_work",
-        "technician_name": membership.user.display_name if hasattr(membership.user, "display_name") else membership.user.email,
-        "date_range": {"from": start_dt.date().isoformat(), "to": end_dt.date().isoformat()},
-        "kpis": {
-            "open_jobs": open_jobs,
-            "active_in_progress": in_progress,
-            "completed_in_window": completed_in_window,
-            "logged_hours": f"{total_hours:.1f} h",
-            "utilization": f"{util_pct:.1f}%",
-        },
-        "details": {
-            "total_labor_hours": total_hours,
-            "available_capacity_hours": capacity,
-            "completion_trend": completion_trend,
-        },
-    }

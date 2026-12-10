@@ -178,6 +178,48 @@ def get_checklist_summary(work_order):
     return _format_summary(work_order, result)
 
 
+def _get_cached_org_templates(org):
+    """Return ChecklistTemplate lightweight descriptors, Redis-cached per org version when enabled."""
+    from types import SimpleNamespace
+
+    from django.core.cache import cache
+
+    from apps.checklists.models import ChecklistTemplate
+    from apps.core import read_cache
+    from apps.rbac import cache as rbac_cache
+
+    def _query():
+        return list(
+            ChecklistTemplate.objects.for_organization(org).only(
+                "id", "key", "name", "status", "is_required", "work_type"
+            )
+        )
+
+    if not read_cache.is_enabled() or getattr(org, "pk", None) is None:
+        return _query()
+
+    ver = read_cache.get_org_biz_version(org.pk)
+    cache_key = f"rc:wo_tpl:{org.pk}:v{ver}"
+    try:
+        rows = cache.get(cache_key)
+    except Exception:
+        rows = None
+    if isinstance(rows, list):
+        return [
+            SimpleNamespace(id=r[0], pk=r[0], key=r[1], name=r[2], status=r[3], is_required=r[4], work_type=r[5])
+            for r in rows
+        ]
+
+    templates = _query()
+    if rbac_cache.can_populate_shared_cache():
+        try:
+            payload = [(t.id, t.key, t.name, t.status, t.is_required, t.work_type) for t in templates]
+            cache.set(cache_key, payload, timeout=read_cache.get_ttl())
+        except Exception:
+            pass
+    return templates
+
+
 def get_checklist_summaries(org, work_orders) -> dict:
     """Batch read-only checklist summaries for a page of work orders in O(1) queries (zero writes)."""
     from collections import defaultdict
@@ -214,15 +256,11 @@ def get_checklist_summaries(org, work_orders) -> dict:
     instance_refs: dict = {}
     try:
         if apps.is_installed("apps.checklists"):
-            from apps.checklists.models import ChecklistTemplate, Inspection
+            from apps.checklists.models import Inspection
             from apps.checklists.workflow import ACTIVE
 
             unresolved_ids = [wo.pk for wo in unresolved]
-            org_templates = list(
-                ChecklistTemplate.objects.for_organization(org).only(
-                    "id", "key", "name", "status", "is_required", "work_type"
-                )
-            )
+            org_templates = _get_cached_org_templates(org)
             active_templates = [t for t in org_templates if t.status == ACTIVE]
             inspections_by_wo = defaultdict(list)
             if org_templates:

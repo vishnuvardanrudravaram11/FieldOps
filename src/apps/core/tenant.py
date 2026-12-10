@@ -74,6 +74,70 @@ class TenantQuerySet(models.QuerySet):
     def for_organization(self, org):
         return self.filter(organization=org)
 
+    def _resolve_bulk_org_ids(self) -> list:
+        from apps.core import read_cache
+
+        if not read_cache.is_enabled():
+            return []
+        current = get_current()
+        if current is not UNSET and current is not PLATFORM and current is not NO_TENANT:
+            org_id = getattr(current, "pk", None)
+            return [org_id] if org_id is not None else []
+        return [
+            oid
+            for oid in self.order_by().values_list("organization_id", flat=True).distinct()[:50]
+            if oid is not None
+        ]
+
+    def _bump_bulk_orgs(self, org_ids) -> None:
+        from apps.core import read_cache
+
+        is_audit = self.model._meta.label_lower == "audit.auditlog"
+        for oid in org_ids:
+            read_cache.bump_org_data_version(oid, audit_only=is_audit)
+
+    def _bump_objs_orgs(self, objs) -> None:
+        from apps.core import read_cache
+
+        if not read_cache.is_enabled():
+            return
+        current = get_current()
+        fallback_org_id = (
+            getattr(current, "pk", None)
+            if current is not UNSET and current is not PLATFORM and current is not NO_TENANT
+            else None
+        )
+        org_ids = set()
+        for obj in objs:
+            oid = getattr(obj, "organization_id", None) or fallback_org_id
+            if oid is not None:
+                org_ids.add(oid)
+        if org_ids:
+            self._bump_bulk_orgs(org_ids)
+
+    def update(self, **kwargs):
+        org_ids = self._resolve_bulk_org_ids()
+        if "organization" in kwargs or "organization_id" in kwargs:
+            new_org = kwargs.get("organization_id") or getattr(kwargs.get("organization"), "pk", None)
+            if new_org is not None and new_org not in org_ids:
+                org_ids.append(new_org)
+        updated = super().update(**kwargs)
+        if updated and org_ids:
+            self._bump_bulk_orgs(org_ids)
+        return updated
+
+    def bulk_create(self, objs, *args, **kwargs):
+        objs_list = list(objs)
+        created = super().bulk_create(objs_list, *args, **kwargs)
+        self._bump_objs_orgs(created)
+        return created
+
+    def bulk_update(self, objs, fields, *args, **kwargs):
+        objs_list = list(objs)
+        updated = super().bulk_update(objs_list, fields, *args, **kwargs)
+        self._bump_objs_orgs(objs_list)
+        return updated
+
 
 class TenantManager(models.Manager.from_queryset(TenantQuerySet)):
     """Default manager of every tenant-owned model."""

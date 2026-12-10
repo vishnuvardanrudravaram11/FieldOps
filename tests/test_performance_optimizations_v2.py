@@ -797,7 +797,7 @@ class TestCapacityAndArgon2ConcurrencyControls:
         default_children = mod.build_children({"PORT": "10000"})
         web_cmd = default_children["web"]
         assert web_cmd[web_cmd.index("--workers") + 1] == "1"
-        assert web_cmd[web_cmd.index("--threads") + 1] == "8"
+        assert web_cmd[web_cmd.index("--threads") + 1] == "12"
         assert web_cmd[web_cmd.index("--bind") + 1] == "0.0.0.0:10000"
 
         scaled = mod.build_children({
@@ -1003,3 +1003,229 @@ class TestDashboardAndChecklistConsolidation:
             summaries = get_checklist_summaries(org, [wo])
         assert wo.pk in summaries
         assert len(ctx_chk) == 1, f"Expected 1 query when no ChecklistTemplates exist, got {len(ctx_chk)}"
+
+
+def _non_sp_queries(ctx) -> list[dict]:
+    return [
+        q for q in ctx.captured_queries
+        if not q["sql"].lstrip().upper().startswith(("SAVEPOINT ", "RELEASE SAVEPOINT "))
+    ]
+
+
+class TestApiReadCache:
+    @staticmethod
+    def _client_for(user, org) -> APIClient:
+        tok = str(RefreshToken.for_user(user).access_token)
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {tok}", HTTP_X_ORGANIZATION_ID=str(org.pk))
+        return c
+
+    @override_settings(READ_CACHE_ENABLED=True)
+    def test_api_read_cache_hits_and_invalidates_across_mutations(self, p3, owner_a):
+        from apps.audit import services as audit_services
+        from apps.core import read_cache
+        from apps.incidents.models import ServiceRequest
+        from apps.sites.models import Site
+        from apps.workorders.models import WorkOrder
+
+        cache.clear()
+        org = p3["org"]
+        wo = _prepare_in_progress_wo(p3, title="Initial Cache Title")
+        ServiceRequest.objects.create(
+            organization=org,
+            number="SR-RC-001",
+            site=p3["site"],
+            asset=p3["asset"],
+            title="SR Cache Check",
+            reported_by=p3["ops"],
+            occurred_at=timezone.now(),
+        )
+        c = self._client_for(owner_a, org)
+
+        # Warm auth/RBAC + read caches across endpoints
+        for url in (
+            "/api/v1/work-orders/",
+            "/api/v1/incidents/",
+            "/api/v1/sites/",
+            "/api/v1/dashboards/operations/",
+            "/api/v1/audit-logs/",
+        ):
+            assert c.get(url).status_code == 200
+
+        # Warm hits execute zero non-savepoint SQL queries and return exact JSON
+        for url in ("/api/v1/work-orders/", "/api/v1/incidents/", "/api/v1/sites/", "/api/v1/dashboards/operations/"):
+            with CaptureQueriesContext(connection) as ctx:
+                resp = c.get(url)
+            assert resp.status_code == 200
+            assert len(_non_sp_queries(ctx)) == 0, f"Expected 0 SQL on cached {url}, got {len(_non_sp_queries(ctx))}"
+            assert isinstance(resp.json(), dict)
+
+        # AuditLog write must NOT evict business caches, MUST invalidate audit endpoint
+        audit_services.record(
+            "work_order.viewed_check", actor=owner_a, organization=org, target=wo, target_repr=wo.order_number
+        )
+        with CaptureQueriesContext(connection) as ctx_biz:
+            r_wo_after_audit = c.get("/api/v1/work-orders/")
+        assert r_wo_after_audit.status_code == 200
+        assert len(_non_sp_queries(ctx_biz)) == 0
+
+        r_audit_after = c.get("/api/v1/audit-logs/")
+        assert r_audit_after.status_code == 200
+        assert any(row["action"] == "work_order.viewed_check" for row in r_audit_after.json()["results"])
+
+        # 1. Model .save() invalidates business cache immediately
+        wo.title = "Saved Title v2"
+        wo.save(update_fields=["title", "updated_at"])
+        titles = [row["title"] for row in c.get("/api/v1/work-orders/").json()["results"]]
+        assert "Saved Title v2" in titles
+
+        # 2. TenantQuerySet.update() invalidates business cache immediately
+        WorkOrder.objects.for_organization(org).filter(pk=wo.pk).update(title="Bulk QuerySet Title v3")
+        titles = [row["title"] for row in c.get("/api/v1/work-orders/").json()["results"]]
+        assert "Bulk QuerySet Title v3" in titles
+
+        # 3. TenantQuerySet.bulk_create() & bulk_update() invalidate immediately
+        s_bulk = Site(organization=org, name="Bulk Site 99", code="BLK-99")
+        created_sites = Site.objects.bulk_create([s_bulk])
+        site_codes = [row["code"] for row in c.get("/api/v1/sites/").json()["results"]]
+        assert "BLK-99" in site_codes
+
+        created_sites[0].name = "Bulk Site Updated"
+        Site.objects.bulk_update(created_sites, ["name"])
+        site_names = [row["name"] for row in c.get("/api/v1/sites/").json()["results"]]
+        assert "Bulk Site Updated" in site_names
+
+        # 4. .delete() invalidates immediately
+        created_sites[0].delete()
+        site_codes_after_del = [row["code"] for row in c.get("/api/v1/sites/").json()["results"]]
+        assert "BLK-99" not in site_codes_after_del
+
+        # 5. last_login-only save must NOT bump global user version; real User save DOES
+        assert c.get("/api/v1/sites/").status_code == 200
+        with mock.patch.object(read_cache, "bump_global_user_version") as mock_u_bump:
+            owner_a.last_login = timezone.now()
+            owner_a.save(update_fields=["last_login"])
+        mock_u_bump.assert_not_called()
+
+        with mock.patch.object(read_cache, "bump_global_user_version") as mock_u_bump2:
+            owner_a.full_name = "Updated Owner Display"
+            owner_a.save(update_fields=["full_name"])
+        mock_u_bump2.assert_called_once()
+
+    @override_settings(READ_CACHE_ENABLED=True)
+    def test_api_read_cache_tenant_member_rbac_isolation_and_exclusions(
+        self, org_a, org_b, owner_a, owner_b, site_a1, site_a2, site_b1, make_scoped_member, make_portal_client, p3
+    ):
+        from apps.workorders.models import WorkOrder
+
+        cache.clear()
+        wo_a1 = _prepare_in_progress_wo(p3, title="Site A1 Work")
+        wo_a2 = wo_services.create_work_order(
+            org_a, site=site_a2, asset=p3["asset2"], title="Site A2 Work", actor=owner_a
+        )
+        _ = (wo_a1, wo_a2)
+
+        c_owner_a = self._client_for(owner_a, org_a)
+        c_owner_b = self._client_for(owner_b, org_b)
+        scoped_tech = make_scoped_member(org_a, "scoped.tech@alpha.test", "technician", [site_a1])
+        c_scoped = self._client_for(scoped_tech.user, org_a)
+        portal_user, _portal_mem, _portal_acc = make_portal_client(org_a, email="portal.rc@acme.test")
+        c_portal = self._client_for(portal_user, org_a)
+
+        # Warm owner_a cache first
+        r_oa_sites = c_owner_a.get("/api/v1/sites/")
+        assert r_oa_sites.status_code == 200
+        assert {s["code"] for s in r_oa_sites.json()["results"]} >= {"A1", "A2"}
+
+        # Cross-tenant isolation: owner_b sees only Org B sites
+        r_ob_sites = c_owner_b.get("/api/v1/sites/")
+        assert r_ob_sites.status_code == 200
+        ob_codes = {s["code"] for s in r_ob_sites.json()["results"]}
+        assert "B1" in ob_codes and "A1" not in ob_codes and "A2" not in ob_codes
+
+        # Same-tenant per-membership scoping: site-restricted tech sees ONLY site A1
+        r_sc_sites = c_scoped.get("/api/v1/sites/")
+        assert r_sc_sites.status_code == 200
+        sc_codes = {s["code"] for s in r_sc_sites.json()["results"]}
+        assert "A1" in sc_codes and "A2" not in sc_codes
+
+        # Client persona exclusion: 403 enforced BEFORE cache lookup even though owner_a warmed /work-orders/
+        assert c_owner_a.get("/api/v1/work-orders/").status_code == 200
+        assert c_portal.get("/api/v1/work-orders/").status_code == 403
+
+        # Live RBAC revocation overrides previously warmed cache (returns 403 immediately)
+        custom_role = rbac.create_role(
+            org_a, name="Temp Viewer", description="RC test", permission_codes=["site.view"], actor=owner_a
+        )
+        m_temp = Membership.objects.filter(organization=org_a, user=scoped_tech.user).first()
+        rbac.set_membership_assignments(m_temp, [(custom_role, None)], actor=owner_a)
+        assert c_scoped.get("/api/v1/sites/").status_code == 200  # warm with role
+        rbac.update_role(
+            custom_role, name=custom_role.name, description="RC revoked", permission_codes=["asset.view"], actor=owner_a
+        )
+        assert c_scoped.get("/api/v1/sites/").status_code == 403
+
+        # Exclusions: export returns CSV (not JSON cached) and missing UUID 404 is not cached
+        exp1 = c_owner_a.get("/api/v1/audit-logs/export/")
+        exp2 = c_owner_a.get("/api/v1/audit-logs/export/")
+        assert exp1.status_code == 200 and "text/csv" in exp1["Content-Type"]
+        assert exp2.status_code == 200 and not getattr(exp2, "_read_cache_hit", False)
+
+        missing_id = uuid.uuid4()
+        assert c_owner_a.get(f"/api/v1/work-orders/{missing_id}/").status_code == 404
+        WorkOrder.objects.filter(pk=wo_a1.pk).update(title="Post 404 still works")
+        assert c_owner_a.get(f"/api/v1/work-orders/{wo_a1.pk}/").status_code == 200
+
+    @override_settings(READ_CACHE_ENABLED=True)
+    def test_dashboard_metrics_and_checklist_adapter_cache_invalidation(self, p3, owner_a):
+        from apps.workorders.checklist_adapter import get_checklist_summaries
+
+        cache.clear()
+        org = p3["org"]
+        site = p3["site"]
+        now = timezone.now()
+        start_dt = now - datetime.timedelta(days=30)
+        end_dt = now + datetime.timedelta(days=1)
+
+        d1 = dashboard_metrics.get_operations_dashboard(org, [site], start_dt, end_dt)
+        with CaptureQueriesContext(connection) as ctx_d2:
+            d2 = dashboard_metrics.get_operations_dashboard(org, [site], start_dt, end_dt)
+        assert d2 == d1
+        assert len(_non_sp_queries(ctx_d2)) == 0
+
+        wo = _prepare_in_progress_wo(p3, title="Dashboard Invalidate WO")
+        wo.checklist_status = "PENDING"
+        wo.checklist_validation_state = "PENDING"
+        wo.save(update_fields=["checklist_status", "checklist_validation_state"])
+
+        d3 = dashboard_metrics.get_operations_dashboard(org, [site], start_dt, end_dt)
+        assert d3["kpis"]["open_work_orders"] >= d1["kpis"]["open_work_orders"] + 1
+
+        # Checklist template cache hit & invalidation on template change
+        tpl = ChecklistTemplate.objects.create(
+            organization=org,
+            key=uuid.uuid4(),
+            version=1,
+            name="RC Required Check",
+            status=TEMPLATE_ACTIVE,
+            is_required=True,
+            work_type="CORRECTIVE",
+            created_by=owner_a,
+        )
+        s1 = get_checklist_summaries(org, [wo])
+        with CaptureQueriesContext(connection) as ctx_chk:
+            s2 = get_checklist_summaries(org, [wo])
+        assert s2[wo.pk] == s1[wo.pk]
+        tpl_sql = [q for q in _non_sp_queries(ctx_chk) if 'from "checklists_checklisttemplate"' in q["sql"].lower()]
+        assert len(tpl_sql) == 0
+
+        tpl.is_required = False
+        tpl.save(update_fields=["is_required", "updated_at"])
+        with CaptureQueriesContext(connection) as ctx_chk_after:
+            s3 = get_checklist_summaries(org, [wo])
+        tpl_sql_after = [
+            q for q in _non_sp_queries(ctx_chk_after)
+            if 'from "checklists_checklisttemplate"' in q["sql"].lower()
+        ]
+        assert len(tpl_sql_after) == 1
+        assert wo.pk in s3
