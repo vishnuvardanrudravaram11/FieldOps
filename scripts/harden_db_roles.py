@@ -40,8 +40,18 @@ def role_attribute_statements(app: str = "fieldops_app") -> list[str]:
 
 
 def main() -> None:
+    import argparse
     import psycopg
     from psycopg import sql
+
+    parser = argparse.ArgumentParser(description="Split migrator/owner and least-privilege runtime DB roles.")
+    parser.add_argument(
+        "--schema",
+        default=os.environ.get("FIELDOPS_DB_SCHEMA", "fieldops"),
+        help="Target PostgreSQL schema holding FieldOps tables (default: env FIELDOPS_DB_SCHEMA or 'fieldops').",
+    )
+    args = parser.parse_args()
+    schema = args.schema
 
     admin_url = os.environ.get("SUPABASE_ADMIN_DATABASE_URL")
     mig_pw = os.environ.get("FIELDOPS_MIGRATOR_PASSWORD")
@@ -53,20 +63,26 @@ def main() -> None:
             print("created role fieldops_migrator")
         conn.execute("GRANT fieldops_migrator TO CURRENT_USER")
         conn.execute("GRANT fieldops_app TO CURRENT_USER")
-        # hand ownership of the schema and its tables/sequences to the migrator (no data is touched)
-        conn.execute("ALTER SCHEMA fieldops OWNER TO fieldops_migrator")
+        # hand ownership of the schema (when non-public) and its tables/sequences to the migrator (no data is touched)
+        if schema != "public":
+            conn.execute(sql.SQL("ALTER SCHEMA {} OWNER TO fieldops_migrator").format(sql.Identifier(schema)))
         rows = conn.execute(
             "SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE n.nspname = 'fieldops' AND c.relkind IN ('r', 'S', 'p', 'v')").fetchall()
+            "WHERE n.nspname = %s AND c.relkind IN ('r', 'S', 'p', 'v')",
+            [schema],
+        ).fetchall()
         for name, kind in rows:
             what = "SEQUENCE" if kind == "S" else "TABLE"
-            conn.execute(sql.SQL("ALTER {} fieldops.{} OWNER TO fieldops_migrator").format(
-                sql.SQL(what), sql.Identifier(name)))
-        for stmt in grant_statements() + role_attribute_statements():
+            conn.execute(sql.SQL("ALTER {} {}.{} OWNER TO fieldops_migrator").format(
+                sql.SQL(what), sql.Identifier(schema), sql.Identifier(name)))
+        for stmt in grant_statements(schema=schema) + role_attribute_statements():
             conn.execute(stmt)
-        conn.execute("ALTER ROLE fieldops_migrator SET search_path = fieldops")
-        conn.execute("REVOKE ALL ON SCHEMA public FROM fieldops_app")
-        print("roles split: fieldops_migrator owns the schema, fieldops_app has DML only (no TRUNCATE / DDL / SUPERUSER / BYPASSRLS)")
+        conn.execute(sql.SQL("ALTER ROLE fieldops_migrator SET search_path = {}").format(sql.Identifier(schema)))
+        if schema != "public":
+            conn.execute("REVOKE ALL ON SCHEMA public FROM fieldops_app")
+        else:
+            conn.execute("REVOKE CREATE ON SCHEMA public FROM fieldops_app")
+        print(f"roles split on schema {schema}: fieldops_migrator owns objects, fieldops_app has DML only (no TRUNCATE / DDL / SUPERUSER / BYPASSRLS)")
 
 
 if __name__ == "__main__":

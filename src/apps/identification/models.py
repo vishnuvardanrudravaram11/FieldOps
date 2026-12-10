@@ -27,6 +27,10 @@ class AssetIdentifier(TenantOwnedModel):
                 condition=models.Q(is_active=True),
                 name="uniq_active_identifier_per_asset_kind",
             ),
+            models.CheckConstraint(
+                condition=models.Q(is_active=False) | models.Q(revoked_at__isnull=True),
+                name="asset_ident_not_active_and_revoked",
+            ),
         ]
         indexes = [
             models.Index(fields=["organization", "asset", "kind"]),

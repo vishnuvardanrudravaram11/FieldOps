@@ -164,6 +164,8 @@ class WorkOrder(TenantOwnedModel):
             models.Index(fields=["organization", "assigned_to", "status"], name="wo_org_asgn_stat_idx"),
             models.Index(fields=["organization", "site", "status"], name="wo_org_site_stat_idx"),
             models.Index(fields=["organization", "-created_at"], name="wo_org_created_idx"),
+            models.Index(fields=["asset"], name="wo_asset_idx"),
+            models.Index(fields=["closed_by"], name="wo_closed_by_idx"),
         ]
 
     def clean(self):

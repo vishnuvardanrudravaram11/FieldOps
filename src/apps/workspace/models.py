@@ -81,11 +81,22 @@ class WorkNote(TenantOwnedModel):
 
     class Meta:
         ordering = ["created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(body__regex=r"\S"),
+                name="worknote_body_nonempty",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Work notes are append-only.")
         if self.is_internal is None:
             self.is_internal = False
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Work notes are permanent and cannot be deleted.")
 
     def clean(self):
         super().clean()
