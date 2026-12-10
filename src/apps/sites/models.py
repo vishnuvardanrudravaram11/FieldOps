@@ -79,6 +79,10 @@ class Zone(TenantOwnedModel):
                 name="uniq_zone_name_under_parent"),
             models.UniqueConstraint(
                 Lower("code"), "site", condition=~models.Q(code=""), name="uniq_zone_code_per_site"),
+            models.CheckConstraint(
+                condition=models.Q(parent__isnull=True) | ~models.Q(parent=models.F("id")),
+                name="zone_not_self_parent",
+            ),
         ]
         indexes = [models.Index(fields=["organization", "site"])]
 

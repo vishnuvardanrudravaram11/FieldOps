@@ -87,6 +87,10 @@ class PortalClosureConfirmation(TenantOwnedModel):
                 fields=["organization", "request"],
                 name="uniq_portal_closure_confirmation_per_request",
             ),
+            models.CheckConstraint(
+                condition=models.Q(rating__isnull=True) | (models.Q(rating__gte=1) & models.Q(rating__lte=5)),
+                name="portal_closure_rating_1_5",
+            ),
         ]
 
     def __str__(self):
@@ -136,6 +140,14 @@ class PortalAssetGrant(TenantOwnedModel):
             models.Index(
                 fields=["organization", "portal_account"],
                 name="portal_asset_grant_org_acc_idx",
+            ),
+            models.Index(
+                fields=["portal_account"],
+                name="portal_ag_account_idx",
+            ),
+            models.Index(
+                fields=["asset"],
+                name="portal_ag_asset_idx",
             ),
         ]
 
