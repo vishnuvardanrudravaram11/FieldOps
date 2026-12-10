@@ -451,3 +451,7 @@ LOGGING = {
         "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }
+
+# --- Read Response & Aggregation Cache --------------------------------------------------------
+READ_CACHE_ENABLED = env_bool("READ_CACHE_ENABLED", bool(REDIS_URL))
+READ_CACHE_TTL = int(env("READ_CACHE_TTL", "25"))

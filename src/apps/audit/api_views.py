@@ -44,6 +44,7 @@ class AuditLogViewSet(TenantAPIMixin, viewsets.ReadOnlyModelViewSet):
     through ``audit.record`` and are immutable at the database level."""
 
     serializer_class = AuditLogSerializer
+    read_cache_domain = "audit"
     permission_map = {
         "list": "audit.view",
         "retrieve": "audit.view",

@@ -42,4 +42,8 @@ def _on_user_change(sender, instance, **kwargs):
     update_fields = kwargs.get("update_fields")
     if update_fields is not None and frozenset(update_fields) == frozenset({"last_login"}):
         return
+    from apps.core import read_cache
+
     invalidate_user_auth_cache(getattr(instance, "pk", None))
+    if read_cache.is_enabled():
+        read_cache.bump_global_user_version()
