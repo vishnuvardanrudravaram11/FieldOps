@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import gzip
 import importlib.util
 import io
@@ -29,8 +30,10 @@ from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.hashers import FieldOpsArgon2PasswordHasher
+from apps.accounts.jwt_revocation import invalidate_user_auth_cache, revoke_token_jti, revoke_user_tokens
 from apps.accounts.models import User
 from apps.assets import hierarchy as asset_hierarchy
 from apps.audit import exports as audit_exports
@@ -41,6 +44,7 @@ from apps.checklists.workflow import COMPLETED as INSPECTION_COMPLETED
 from apps.contracts import exports as contract_exports
 from apps.contracts import services as contract_services
 from apps.contracts.models import CoverageAgreement
+from apps.dashboards import metrics as dashboard_metrics
 from apps.files import services as file_services
 from apps.incidents import services as incident_services
 from apps.maintenance.models import MaintenancePlan, MaintenanceSchedule
@@ -814,3 +818,188 @@ class TestCapacityAndArgon2ConcurrencyControls:
         safe_fallback = mod.build_children({"WEB_CONCURRENCY": "invalid", "GUNICORN_THREADS": "-3"})
         assert safe_fallback["web"][safe_fallback["web"].index("--workers") + 1] == "1"
         assert safe_fallback["web"][safe_fallback["web"].index("--threads") + 1] == "1"
+
+
+class TestRequestScopedCacheAndJWTBatching:
+    def test_warm_jwt_auth_me_and_dashboards_execute_zero_sql(self, org_a, owner_a):
+        cache.clear()
+        tok = str(RefreshToken.for_user(owner_a).access_token)
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok}", HTTP_X_ORGANIZATION_ID=str(org_a.pk))
+
+        # Warm auth:user, tenancy:mems, and rbac:bundle
+        assert api.get("/api/v1/auth/me/").status_code == 200
+        assert api.get("/api/v1/dashboards/").status_code == 200
+
+        with CaptureQueriesContext(connection) as ctx_me:
+            r_me = api.get("/api/v1/auth/me/")
+        assert r_me.status_code == 200
+        assert len(r_me.data["organizations"]) == 1
+        non_sp_me = [
+            q for q in ctx_me.captured_queries
+            if not q["sql"].lstrip().upper().startswith(("SAVEPOINT ", "RELEASE SAVEPOINT "))
+        ]
+        assert len(non_sp_me) == 0, f"Expected 0 SQL on warm /auth/me/, got {len(non_sp_me)}"
+
+        with CaptureQueriesContext(connection) as ctx_dash:
+            r_dash = api.get("/api/v1/dashboards/")
+        assert r_dash.status_code == 200
+        non_sp_dash = [
+            q for q in ctx_dash.captured_queries
+            if not q["sql"].lstrip().upper().startswith(("SAVEPOINT ", "RELEASE SAVEPOINT "))
+        ]
+        assert len(non_sp_dash) == 0, f"Expected 0 SQL on warm /dashboards/, got {len(non_sp_dash)}"
+
+    def test_work_order_list_page_constants_cache_rtts_across_sites(
+        self, client, org_a, site_a1, make_site, make_category, make_asset, owner_a
+    ):
+        cache.clear()
+        cat = make_category(org_a, "Valves")
+        owner_m = Membership.objects.get(organization=org_a, user=owner_a)
+        for i in range(10):
+            s = make_site(org_a, f"WOS-{i}", name=f"WO Site {i}")
+            a = make_asset(org_a, s, f"A-WOS-{i}", category=cat)
+            wo_services.create_work_order(
+                org_a, site_id=s.pk, asset=a, actor=owner_a, membership=owner_m,
+                title=f"Multi-site WO {i}", work_type="PREVENTIVE", priority="MEDIUM",
+            )
+
+        client.force_login(owner_a)
+        sess = client.session
+        sess["active_org_id"] = str(org_a.pk)
+        sess.save()
+
+        client.get("/app/work-orders/")  # warm caches
+
+        cache_calls = {"get": 0, "get_many": 0}
+        orig_get, orig_many = cache.get, cache.get_many
+
+        @functools.wraps(orig_get)
+        def wrapped_get(*a, **kw):
+            cache_calls["get"] += 1
+            return orig_get(*a, **kw)
+
+        @functools.wraps(orig_many)
+        def wrapped_many(*a, **kw):
+            cache_calls["get_many"] += 1
+            return orig_many(*a, **kw)
+
+        with mock.patch.object(cache, "get", side_effect=wrapped_get), mock.patch.object(
+            cache, "get_many", side_effect=wrapped_many
+        ), CaptureQueriesContext(connection) as ctx:
+            resp = client.get("/app/work-orders/")
+
+        assert resp.status_code == 200
+        non_sp = [
+            q for q in ctx.captured_queries
+            if not q["sql"].lstrip().upper().startswith(("SAVEPOINT ", "RELEASE SAVEPOINT "))
+        ]
+        assert len(non_sp) <= 9, f"Expected <= 9 SQL queries on /app/work-orders/, got {len(non_sp)}"
+        assert cache_calls["get_many"] <= 3, f"Expected <= 3 cache.get_many calls, got {cache_calls}"
+        assert cache_calls["get"] <= 12, f"Expected <= 12 cache.get calls, got {cache_calls}"
+
+    def test_jwt_user_deactivation_and_revocation_immediate_with_user_cache(self, org_a, owner_a, make_member):
+        cache.clear()
+        member = make_member(org_a, "jwt_active_inv@alpha.test", "asset_manager")
+        user = member.user
+        tok_obj = RefreshToken.for_user(user).access_token
+        raw_tok = str(tok_obj)
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {raw_tok}", HTTP_X_ORGANIZATION_ID=str(org_a.pk))
+
+        assert api.get("/api/v1/assets/").status_code == 200  # warms auth:user + RBAC
+
+        # Deactivating user invalidates auth:user immediately via post_save signal
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        assert api.get("/api/v1/assets/").status_code == 401
+
+        # Re-activating works again; revoking JTI / user tokens rejects immediately
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        assert api.get("/api/v1/assets/").status_code == 200
+
+        revoke_token_jti(str(tok_obj["jti"]))
+        assert api.get("/api/v1/assets/").status_code == 401
+
+        tok2 = str(RefreshToken.for_user(user).access_token)
+        api2 = APIClient()
+        api2.credentials(HTTP_AUTHORIZATION=f"Bearer {tok2}", HTTP_X_ORGANIZATION_ID=str(org_a.pk))
+        assert api2.get("/api/v1/assets/").status_code == 200
+        time.sleep(0.02)
+        revoke_user_tokens(user.pk)
+        assert api2.get("/api/v1/assets/").status_code == 401
+
+        # Request-scoped RBAC clears immediately when role changes mid-request
+        from apps.rbac import cache as rbac_cache
+
+        req_tok = rbac_cache.begin_request_cache()
+        try:
+            custom_role = rbac.create_role(
+                org_a, name="MidReq Role", description="Temp", permission_codes=["asset.view"], actor=owner_a
+            )
+            rbac.set_membership_assignments(member, [(custom_role, None)], actor=owner_a)
+            assert rbac.has_permission(member, "asset.view") is True
+            rbac.update_role(
+                custom_role, name=custom_role.name, description="", permission_codes=["work_order.view"], actor=owner_a
+            )
+            assert rbac.has_permission(member, "asset.view") is False
+        finally:
+            rbac_cache.end_request_cache(req_tok)
+
+        # Updating only last_login preserves cached version
+        invalidate_user_auth_cache(user.pk)
+        with mock.patch("apps.accounts.signals.invalidate_user_auth_cache") as mock_inv:
+            user.last_login = timezone.now()
+            user.save(update_fields=["last_login"])
+        mock_inv.assert_not_called()
+
+
+class TestDashboardAndChecklistConsolidation:
+    def test_dashboard_hub_page_consolidated_query_budget(self, client, p3, owner_a):
+        cache.clear()
+        client.force_login(owner_a)
+        sess = client.session
+        sess["active_org_id"] = str(p3["org"].pk)
+        sess.save()
+
+        client.get("/app/dashboards/")  # warm nav + RBAC caches
+        with CaptureQueriesContext(connection) as ctx:
+            resp = client.get("/app/dashboards/")
+        assert resp.status_code == 200
+        non_sp = [
+            q for q in ctx.captured_queries
+            if not q["sql"].lstrip().upper().startswith(("SAVEPOINT ", "RELEASE SAVEPOINT "))
+        ]
+        assert len(non_sp) <= 16, f"Expected <= 16 SQL queries on /app/dashboards/, got {len(non_sp)}"
+
+    def test_work_order_snapshot_and_checklist_adapter_skip_empty_templates(self, p3):
+        org = p3["org"]
+        site = p3["site"]
+        now = timezone.now()
+        end_dt = now + datetime.timedelta(days=1)
+        start_dt = now - datetime.timedelta(days=30)
+
+        with CaptureQueriesContext(connection) as ctx_snap:
+            snap = dashboard_metrics.compute_work_order_snapshots(org, [site])
+        assert isinstance(snap["open_count"], int)
+        assert isinstance(snap["overdue_count"], int)
+        assert len(ctx_snap) == 1
+
+        with CaptureQueriesContext(connection) as ctx_sla:
+            sla = dashboard_metrics.compute_sla_compliance(org, [site], start_dt, end_dt)
+        assert "overall_compliance" in sla
+        assert len(ctx_sla) == 1
+
+        wo = _prepare_in_progress_wo(p3, title="Checklist Empty Template WO")
+        wo.checklist_status = "PENDING"
+        wo.checklist_validation_state = "PENDING"
+        wo.save(update_fields=["checklist_status", "checklist_validation_state"])
+
+        from apps.workorders.checklist_adapter import get_checklist_summaries
+
+        ChecklistTemplate.objects.for_organization(org).delete()
+        with CaptureQueriesContext(connection) as ctx_chk:
+            summaries = get_checklist_summaries(org, [wo])
+        assert wo.pk in summaries
+        assert len(ctx_chk) == 1, f"Expected 1 query when no ChecklistTemplates exist, got {len(ctx_chk)}"

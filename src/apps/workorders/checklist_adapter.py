@@ -218,20 +218,36 @@ def get_checklist_summaries(org, work_orders) -> dict:
             from apps.checklists.workflow import ACTIVE
 
             unresolved_ids = [wo.pk for wo in unresolved]
-            org_templates = list(ChecklistTemplate.objects.for_organization(org))
+            org_templates = list(
+                ChecklistTemplate.objects.for_organization(org).only(
+                    "id", "key", "name", "status", "is_required", "work_type"
+                )
+            )
             active_templates = [t for t in org_templates if t.status == ACTIVE]
             inspections_by_wo = defaultdict(list)
-            for insp in (
-                Inspection.objects.for_organization(org)
-                .filter(work_order_id__in=unresolved_ids)
-                .select_related("template")
-                .order_by("-started_at")
-            ):
-                inspections_by_wo[insp.work_order_id].append(insp)
+            if org_templates:
+                for insp in (
+                    Inspection.objects.for_organization(org)
+                    .filter(work_order_id__in=unresolved_ids)
+                    .select_related("template")
+                    .only(
+                        "id",
+                        "work_order_id",
+                        "status",
+                        "started_at",
+                        "template__id",
+                        "template__key",
+                        "template__name",
+                        "template__is_required",
+                        "template__status",
+                    )
+                    .order_by("-started_at")
+                ):
+                    inspections_by_wo[insp.work_order_id].append(insp)
 
             pm_wos = [w for w in unresolved if getattr(w, "source_type", "") in ("PREVENTIVE_MAINTENANCE", "PM")]
             pm_keys = {}
-            if pm_wos and apps.is_installed("apps.maintenance"):
+            if pm_wos and active_templates and apps.is_installed("apps.maintenance"):
                 from apps.maintenance.models import MaintenanceCycle
 
                 raw_pm = dict(

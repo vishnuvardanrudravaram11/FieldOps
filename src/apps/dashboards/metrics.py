@@ -226,7 +226,7 @@ def compute_mttr(organization: Organization, sites: list[Site], start_dt: dateti
         ended_at__gte=start_dt,
         ended_at__lte=end_dt,
         asset__site_id__in=site_ids,
-    ).select_related("asset")
+    ).only("started_at", "ended_at")
 
     total_seconds = 0.0
     count = 0
@@ -248,11 +248,15 @@ def compute_downtime_hours(organization: Organization, sites: list[Site], start_
     """Calculates total overlapping equipment downtime hours in window."""
     site_ids = [s.pk for s in sites]
     now = timezone.now()
-    downtimes = Downtime.objects.filter(
-        organization=organization,
-        asset__site_id__in=site_ids,
-        started_at__lte=end_dt,
-    ).filter(Q(ended_at__isnull=True) | Q(ended_at__gte=start_dt))
+    downtimes = (
+        Downtime.objects.filter(
+            organization=organization,
+            asset__site_id__in=site_ids,
+            started_at__lte=end_dt,
+        )
+        .filter(Q(ended_at__isnull=True) | Q(ended_at__gte=start_dt))
+        .only("started_at", "ended_at")
+    )
 
     intervals = []
     active_count = 0
@@ -449,27 +453,45 @@ def compute_parts_consumption(organization: Organization, sites: list[Site], sta
 
 def compute_work_order_snapshots(organization: Organization, sites: list[Site]) -> dict[str, Any]:
     """Snapshot KPIs for work orders (open, overdue, status distribution)."""
+    from collections import defaultdict
+
     site_ids = [s.pk for s in sites]
     now = timezone.now()
+    open_statuses = {
+        WorkOrder.Status.DRAFT,
+        WorkOrder.Status.PLANNED,
+        WorkOrder.Status.ASSIGNED,
+        WorkOrder.Status.DISPATCHED,
+        WorkOrder.Status.IN_PROGRESS,
+        WorkOrder.Status.ON_HOLD,
+    }
 
-    all_orders = WorkOrder.objects.filter(organization=organization, site_id__in=site_ids)
-
-    open_orders = all_orders.filter(
-        status__in=[
-            WorkOrder.Status.DRAFT,
-            WorkOrder.Status.PLANNED,
-            WorkOrder.Status.ASSIGNED,
-            WorkOrder.Status.DISPATCHED,
-            WorkOrder.Status.IN_PROGRESS,
-            WorkOrder.Status.ON_HOLD,
-        ]
+    rows = list(
+        WorkOrder.objects.filter(organization=organization, site_id__in=site_ids)
+        .values("status", "priority")
+        .annotate(
+            c=Count("id"),
+            overdue=Count(
+                "id",
+                filter=Q(planned_end__lt=now) | (Q(planned_end__isnull=True) & Q(due_at__lt=now)),
+            ),
+        )
     )
-    open_count = open_orders.count()
+    open_count = 0
+    overdue_count = 0
+    status_acc: dict[str, int] = defaultdict(int)
+    prio_acc: dict[str, int] = defaultdict(int)
+    for row in rows:
+        st = row["status"]
+        cnt = row["c"]
+        status_acc[st] += cnt
+        if st in open_statuses:
+            open_count += cnt
+            overdue_count += row["overdue"]
+            prio_acc[row["priority"]] += cnt
 
-    overdue_count = open_orders.filter(Q(planned_end__lt=now) | (Q(planned_end__isnull=True) & Q(due_at__lt=now))).count()
-
-    status_dist = dict(all_orders.values_list("status").annotate(c=Count("id")).order_by("-c"))
-    priority_dist = dict(open_orders.values_list("priority").annotate(c=Count("id")).order_by("-c"))
+    status_dist = dict(sorted(status_acc.items(), key=lambda kv: kv[1], reverse=True))
+    priority_dist = dict(sorted(prio_acc.items(), key=lambda kv: kv[1], reverse=True))
 
     return {
         "open_count": open_count,
@@ -486,15 +508,18 @@ def compute_sla_compliance(
     from collections import defaultdict
 
     site_ids = [s.pk for s in sites]
-    trackings = SLATracking.objects.filter(
-        organization=organization,
-        site_id__in=site_ids,
-        started_at__gte=start_dt,
-        started_at__lte=end_dt,
+    tracking_rows = list(
+        SLATracking.objects.filter(
+            organization=organization,
+            site_id__in=site_ids,
+            started_at__gte=start_dt,
+            started_at__lte=end_dt,
+        )
+        .values("site_id", "priority", "response_state", "resolution_state")
+        .annotate(n=Count("id"))
     )
-
-    resp_rows = list(trackings.values("site_id", "priority", "response_state").annotate(n=Count("id")))
-    reso_rows = list(trackings.values("site_id", "priority", "resolution_state").annotate(n=Count("id")))
+    resp_rows = tracking_rows
+    reso_rows = tracking_rows
 
     def _bucket_from_dict(counts):
         met = counts.get("MET", 0)
@@ -633,9 +658,16 @@ def compute_sla_breaches(organization: Organization, sites: list[Site], start_dt
         trend.append({"date": d_str, "count": day_counts.get(d_str, 0)})
         curr += datetime.timedelta(days=1)
 
-    by_priority = {r["priority"]: r["n"] for r in breaches.values("priority").annotate(n=Count("id"))}
+    breach_dim_rows = list(breaches.values("priority", "site_id").annotate(n=Count("id")))
+    by_priority: dict[str, int] = {}
+    by_site: dict[str, int] = {}
+    for row in breach_dim_rows:
+        prio = row["priority"]
+        sid = str(row["site_id"])
+        n = row["n"]
+        by_priority[prio] = by_priority.get(prio, 0) + n
+        by_site[sid] = by_site.get(sid, 0) + n
     compliance = compute_sla_compliance(organization, sites, start_dt, end_dt)
-    by_site = {str(r["site_id"]): r["n"] for r in breaches.values("site_id").annotate(n=Count("id"))}
 
     return {
         "value": str(total_breaches),
@@ -806,9 +838,14 @@ def get_maintenance_dashboard(organization: Organization, sites: list[Site], sta
         created_at__gte=start_dt,
         created_at__lte=end_dt,
     )
-    corrective_count = orders.filter(work_type=WorkOrder.WorkType.CORRECTIVE).count()
-    preventive_count = orders.filter(work_type=WorkOrder.WorkType.PREVENTIVE).count()
-    emergency_count = orders.filter(work_type=WorkOrder.WorkType.EMERGENCY).count()
+    type_counts = orders.aggregate(
+        corrective=Count("id", filter=Q(work_type=WorkOrder.WorkType.CORRECTIVE)),
+        preventive=Count("id", filter=Q(work_type=WorkOrder.WorkType.PREVENTIVE)),
+        emergency=Count("id", filter=Q(work_type=WorkOrder.WorkType.EMERGENCY)),
+    )
+    corrective_count = type_counts["corrective"] or 0
+    preventive_count = type_counts["preventive"] or 0
+    emergency_count = type_counts["emergency"] or 0
 
     return {
         "section": "maintenance",

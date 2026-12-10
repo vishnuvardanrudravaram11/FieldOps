@@ -610,7 +610,7 @@ def shell(request):
             "shell_org": None,
             "shell_membership": None,
             "shell_nav_sections": {},
-            "shell_memberships": list(selectors.active_memberships(user)),
+            "shell_memberships": list(selectors.cached_active_memberships(user)),
             "shell_tenant_error": getattr(request, "tenant_error", None),
             "is_client": False,
             "shell_breadcrumbs": crumbs,

@@ -314,6 +314,6 @@ class MeView(APIView):
             "is_platform_admin": u.is_platform_admin,
             "organizations": [
                 {"id": str(m.organization_id), "slug": m.organization.slug, "name": m.organization.name}
-                for m in selectors.active_memberships(u)
+                for m in selectors.cached_active_memberships(u)
             ],
         })

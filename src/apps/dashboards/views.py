@@ -102,10 +102,9 @@ class DashboardHubView(TenantPermissionMixin, View):
         # Determine preferred default section based on role/persona if not explicitly provided
         default_section = None
         if not request.GET.get("section"):
-            from apps.rbac.models import MembershipRole
-            user_roles = set(
-                MembershipRole.objects.filter(membership=request.membership).values_list("role__system_key", flat=True)
-            )
+            from apps.rbac import cache as rbac_cache
+
+            user_roles = set(rbac_cache.get_membership_rbac_bundle(request.membership)["role_keys"])
             if user_roles & {"stores_manager", "stores_inventory"} and "inventory" in valid_sections:
                 default_section = "inventory"
             elif user_roles & {"asset_manager"} and "assets" in valid_sections:
